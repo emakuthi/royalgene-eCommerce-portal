@@ -82,9 +82,11 @@ export async function setProductArchived(
     }
   }
 
+  // updatedAt moves too, or sync (keyed on updatedAt) never sends the change to the phones.
+  const now = new Date().toISOString();
   const { error: updErr } = await supabaseAdmin
     .from('Product')
-    .update({ archivedAt: archived ? new Date().toISOString() : null, archivedBy: archived ? userId : null })
+    .update({ archivedAt: archived ? now : null, archivedBy: archived ? userId : null, updatedAt: now })
     .in('id', ids)
     .eq('organizationId', organizationId);
   if (updErr) throw new Error(updErr.message);
