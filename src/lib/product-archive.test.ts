@@ -100,7 +100,7 @@ describe('setProductArchived', () => {
     stock = [{ quantity: 4 }];
     const r = await setProductArchived('org-1', 'p1', false, 'u1');
     expect(r.ok).toBe(true);
-    expect(updates[0]).toEqual({ archivedAt: null, archivedBy: null });
+    expect(updates[0]).toEqual({ archivedAt: null, archivedBy: null, updatedAt: expect.any(String) });
   });
 
   it('treats a deleted or foreign product as not found', async () => {
