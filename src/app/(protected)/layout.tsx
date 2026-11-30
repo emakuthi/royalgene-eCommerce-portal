@@ -19,6 +19,7 @@ import {
   ArrowLeftRight,
   ShoppingCart,
   Receipt,
+  Globe,
   BarChart3,
   Settings,
   Home,
@@ -492,6 +493,15 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   const [transfersCount, setTransfersCount] = useState<number>(0);
   // Receipts shows for owners/admins and roles with "Manage receipts".
   const [canManageReceipts, setCanManageReceipts] = useState(false);
+  // Online orders shows for admins of a workspace that sells on its own website.
+  const [hasOnlineStore, setHasOnlineStore] = useState(false);
+  useEffect(() => {
+    if (!token || user?.role === 'super_admin') return;
+    fetch('/api/portal/online-orders/status', { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((json) => setHasOnlineStore(Boolean(json?.success && json.data?.enabled)))
+      .catch(() => { /* ignore */ });
+  }, [token, user?.role]);
   useEffect(() => {
     if (!token || user?.role === 'super_admin') return;
     getDriveStatus(token).then((r) => setCanManageReceipts(Boolean(r.success && r.data?.canManageReceipts)));
@@ -571,6 +581,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
         { label: 'Inventory',       href: '/stock',       icon: <Package className="h-5 w-5" /> },
         { label: 'Transfers',       href: '/transfers',   icon: <ArrowLeftRight className="h-5 w-5" />, badge: transfersCount },
         { label: 'Sales',           href: '/sales',       icon: <ShoppingCart className="h-5 w-5" /> },
+        ...(hasOnlineStore ? [{ label: 'Online orders', href: '/online-orders', icon: <Globe className="h-5 w-5" /> }] : []),
         { label: 'Customers',       href: '/customers',   icon: <BookUser className="h-5 w-5" /> },
         { label: 'Expenses',        href: '/expenses',    icon: <Receipt className="h-5 w-5" /> },
         ...(canManageReceipts ? [{ label: 'Receipts', href: '/receipts', icon: <ScanLine className="h-5 w-5" /> }] : []),

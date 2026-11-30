@@ -5,7 +5,7 @@
 // exits non-zero on failure (an HTTP error or success:false) so Coolify shows
 // the run as failed.
 
-const JOBS = ['sync-exchange-rates', 'generate-recurring-expenses', 'paystack-renewals', 'daily-whatsapp-report'];
+const JOBS = ['sync-exchange-rates', 'generate-recurring-expenses', 'paystack-renewals', 'daily-whatsapp-report', 'online-order-sales'];
 
 const job = process.argv[2];
 if (!JOBS.includes(job)) {
