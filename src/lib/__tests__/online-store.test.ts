@@ -19,3 +19,20 @@ describe('normalizeStoreDomain', () => {
     }
   });
 });
+
+describe('store profile content (kept in step with the storefront)', () => {
+  it("a save from an app that doesn't know the newer sections keeps them", async () => {
+    const { DEFAULT_STORE_PROFILE, mergeProfile, validateStoreProfile } = await import('@/lib/online-store-profile');
+    const saved = {
+      ...DEFAULT_STORE_PROFILE,
+      content: { ...DEFAULT_STORE_PROFILE.content, description: 'Fresh fruit daily.', returnDays: 3 },
+      marketing: { googleAdsConversion: 'AW-123456789/AbCdEf', googleVerification: '' },
+    };
+    const { content: _c, marketing: _m, ...fromOldApp } = { ...saved, business: { ...saved.business, name: 'Renamed' } };
+    const { profile, errors } = validateStoreProfile(mergeProfile(saved, fromOldApp));
+    expect(errors).toEqual([]);
+    expect(profile.business.name).toBe('Renamed');
+    expect(profile.content).toMatchObject({ description: 'Fresh fruit daily.', returnDays: 3 });
+    expect(profile.marketing.googleAdsConversion).toBe('AW-123456789/AbCdEf');
+  });
+});

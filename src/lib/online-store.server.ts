@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase-client';
 import { FeatureCode, hasFeature } from '@/lib/entitlements/entitlement-service.server';
-import { starterProfile, validateStoreProfile, withDefaults, type StoreProfile } from '@/lib/online-store-profile';
+import { mergeProfile, starterProfile, validateStoreProfile, withDefaults, type StoreProfile } from '@/lib/online-store-profile';
 import { isMpesaEnabled } from '@/lib/mpesa-payments.server';
 import { domainReachesServer, SERVER_IP } from '@/lib/domains.server';
 
@@ -236,11 +236,13 @@ export async function updateOnlineStore(orgId: string, patch: OnlineStorePatch):
 
   let profile = current.profile;
   if (patch.profile !== undefined) {
-    const { profile: checked, errors } = validateStoreProfile(patch.profile);
+    // An older app that doesn't send every section keeps the saved values of the ones it leaves out
+    const incoming = mergeProfile(current.profile, patch.profile);
+    const { profile: checked, errors } = validateStoreProfile(incoming);
     // Turning the store on (or keeping it on) needs a complete profile; a draft may be saved while it's off.
     const willBeOn = patch.enabled ?? current.enabled;
     if (errors.length && willBeOn) throw new OnlineStoreError(errors[0], 400, errors);
-    profile = errors.length ? withDefaults(patch.profile, current.profile) : checked;
+    profile = errors.length ? withDefaults(incoming, current.profile) : checked;
   }
 
   if (patch.whatsappNumber !== undefined) {
