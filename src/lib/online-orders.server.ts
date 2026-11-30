@@ -277,7 +277,8 @@ async function recordOrder(organizationId: string, order: OnlineOrder, shopId: s
   const groupId = isValidClientId(order.id) ? order.id : uuidv4();
   const customerName = order.customerName;
   const customerPhone = order.customerPhone;
-  const paymentMethod = order.paymentMethod === 'mpesa' ? 'mpesa' : order.paymentMethod === 'card' ? 'card' : 'other';
+  // The labels the app and portal record, so the payment-method charts add website sales in.
+  const paymentMethod = order.paymentMethod === 'mpesa' ? 'M-Pesa' : order.paymentMethod === 'card' ? 'Card' : 'Online';
 
   for (const item of order.items) {
     if (!item.productId || item.quantity <= 0) continue;
@@ -314,6 +315,7 @@ async function recordOrder(organizationId: string, order: OnlineOrder, shopId: s
       size: picked?.variant ? item.size : null,
       color: picked?.variant ? item.color : null,
       saleGroupId: groupId,
+      entryDate: order.createdAt,
       createdAt: order.createdAt,
       updatedAt: now,
     }]);

@@ -101,7 +101,7 @@ describe('website orders become sales', () => {
     expect(db.SalesEntry[0]).toMatchObject({
       organizationId: ORG, shopId: 'shop-online', portalUserId: 'pu-1', productId: 'p-1', quantity: 2,
       unitPrice: 1500, totalAmount: 3000, baseAmount: 3000, costPrice: 900, currency: 'KES',
-      paymentMethod: 'mpesa', customerName: 'Amina', notes: 'Website order RG-1001',
+      paymentMethod: 'M-Pesa', customerName: 'Amina', notes: 'Website order RG-1001',
       saleGroupId: '11111111-1111-4111-8111-111111111111',
     });
     expect(db.ShopStock[0].quantity).toBe(3);
