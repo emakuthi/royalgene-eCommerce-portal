@@ -70,6 +70,21 @@ describe('entitlement-service', () => {
     expect(await hasFeature(ORG_STARTER, 'BARCODE' as never)).toBe(false);
   });
 
+  it('the online store follows the plan unless a super admin switched it on or off for the workspace', async () => {
+    const { hasFeature } = await import('../entitlement-service.server');
+    mockTables.PlanEntitlement.push({ planId: PLAN_PRO, code: 'ONLINE_STORE', enabled: true, limitValue: null });
+    expect(await hasFeature(ORG_STARTER, 'ONLINE_STORE' as never)).toBe(false);
+
+    mockTables.OrgEntitlementOverride.push({ organizationId: ORG_STARTER, code: 'ONLINE_STORE', enabled: true, limitValue: null });
+    expect(await hasFeature(ORG_STARTER, 'ONLINE_STORE' as never)).toBe(true);
+    // Only listed features can be overridden; a stray row for another feature changes nothing.
+    mockTables.OrgEntitlementOverride.push({ organizationId: ORG_STARTER, code: 'BARCODE', enabled: true, limitValue: null });
+    expect(await hasFeature(ORG_STARTER, 'BARCODE' as never)).toBe(false);
+    // A lapsed workspace loses it either way.
+    mockTables.OrgEntitlementOverride.push({ organizationId: ORG_TRIAL_LAPSED, code: 'ONLINE_STORE', enabled: true, limitValue: null });
+    expect(await hasFeature(ORG_TRIAL_LAPSED, 'ONLINE_STORE' as never)).toBe(false);
+  });
+
   it('legacy tier bypasses every check', async () => {
     const { hasFeature, getLimit } = await import('../entitlement-service.server');
     expect(await hasFeature(ORG_LEGACY, 'BARCODE' as never)).toBe(true);

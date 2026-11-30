@@ -12,7 +12,7 @@ import {
   type EffectiveLimit,
   type OrgEntitlementOverrideRow,
 } from '@/lib/platform';
-import { LimitCode, type LimitCodeValue } from '@/lib/entitlements/feature-codes';
+import { FeatureCode, LimitCode, type LimitCodeValue } from '@/lib/entitlements/feature-codes';
 
 const LIMIT_LABELS: Partial<Record<LimitCodeValue, string>> = {
   [LimitCode.STORAGE_GB]: 'Storage',
@@ -38,6 +38,7 @@ const READONLY_CODES: LimitCodeValue[] = [LimitCode.BRANCHES, LimitCode.MONTHLY_
  */
 export function TenantUsagePanel({ token, orgId }: { token: string | null | undefined; orgId: string }) {
   const [effective, setEffective] = useState<Partial<Record<LimitCodeValue, EffectiveLimit>>>({});
+  const [features, setFeatures] = useState<Partial<Record<string, boolean>>>({});
   const [overrides, setOverrides] = useState<OrgEntitlementOverrideRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +52,7 @@ export function TenantUsagePanel({ token, orgId }: { token: string | null | unde
     if (res.ok && res.success && res.data) {
       setEffective(res.data.effective as Partial<Record<LimitCodeValue, EffectiveLimit>>);
       setOverrides(res.data.overrides);
+      setFeatures(res.data.features ?? {});
     } else {
       setError(res.error || 'Could not load usage');
     }
@@ -93,6 +95,26 @@ export function TenantUsagePanel({ token, orgId }: { token: string | null | unde
     }
   };
 
+  // The online store (website) is sold as its own deal, so it can be switched on or off for one
+  // workspace whatever its plan says; "Plan decides" removes the override.
+  const storeOverride = overrides.find((o) => o.code === FeatureCode.ONLINE_STORE);
+  const storeChoice = storeOverride ? (storeOverride.enabled ? 'on' : 'off') : 'plan';
+  const setStoreChoice = async (choice: 'plan' | 'on' | 'off') => {
+    if (choice === storeChoice) return;
+    setBusyCode('ONLINE_STORE' as LimitCodeValue);
+    const res =
+      choice === 'plan'
+        ? await resetOrgEntitlementOverride(token, orgId, FeatureCode.ONLINE_STORE)
+        : await updateOrgEntitlementOverrides(token, orgId, [{ code: FeatureCode.ONLINE_STORE, enabled: choice === 'on' }]);
+    setBusyCode(null);
+    if (res.ok && res.success) {
+      toast.success(choice === 'plan' ? 'Online store now follows the plan' : `Online store ${choice} for this workspace`);
+      void load();
+    } else {
+      toast.error(res.error || 'Failed to change the online store');
+    }
+  };
+
   if (loading) return <p className="text-sm text-gray-500 dark:text-gray-400">Loading usage…</p>;
   if (error) return <p className="text-sm text-red-600">{error}</p>;
 
@@ -113,6 +135,24 @@ export function TenantUsagePanel({ token, orgId }: { token: string | null | unde
             />
           );
         })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-gray-200 dark:border-gray-800 p-2">
+        <span className="text-sm text-gray-600 dark:text-gray-300 w-32 shrink-0">Online store</span>
+        {(['plan', 'on', 'off'] as const).map((choice) => (
+          <Button
+            key={choice}
+            size="sm"
+            variant={storeChoice === choice ? 'default' : 'outline'}
+            disabled={busyCode !== null}
+            onClick={() => setStoreChoice(choice)}
+          >
+            {choice === 'plan' ? 'Plan decides' : choice === 'on' ? 'On' : 'Off'}
+          </Button>
+        ))}
+        <span className="text-xs text-gray-500 dark:text-gray-400">
+          Now {features[FeatureCode.ONLINE_STORE] ? 'on' : 'off'}
+        </span>
       </div>
 
       <div className="space-y-3">

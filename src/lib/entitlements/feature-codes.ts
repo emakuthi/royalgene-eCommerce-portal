@@ -32,6 +32,7 @@ export const FeatureCode = {
   ADVANCED_ANALYTICS: 'ADVANCED_ANALYTICS', // wired
   API_ACCESS: 'API_ACCESS', // defined only
   MPESA_INTEGRATION: 'MPESA_INTEGRATION', // wired
+  ONLINE_STORE: 'ONLINE_STORE', // wired — the workspace's own website (royalgene-eCommerce storefront)
   ACCOUNTING_INTEGRATION: 'ACCOUNTING_INTEGRATION', // defined only
   ETIMS_INTEGRATION: 'ETIMS_INTEGRATION', // defined only
   CUSTOM_WORKFLOWS: 'CUSTOM_WORKFLOWS', // defined only
@@ -57,6 +58,7 @@ export const WIRED_FEATURE_CODES: readonly FeatureCodeValue[] = [
   FeatureCode.AUDIT_TRAIL,
   FeatureCode.ADVANCED_ANALYTICS,
   FeatureCode.MPESA_INTEGRATION,
+  FeatureCode.ONLINE_STORE,
 ];
 
 export const LimitCode = {

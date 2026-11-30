@@ -251,6 +251,8 @@ export interface EffectiveLimit {
 export interface OrgEntitlementsResponse {
   overrides: OrgEntitlementOverrideRow[];
   effective: Partial<Record<string, EffectiveLimit>>;
+  /** Whether each feature is on for this workspace right now (plan plus any override). */
+  features: Partial<Record<string, boolean>>;
 }
 
 export function getOrgEntitlementOverrides(token: string | null | undefined, organizationId: string) {
@@ -260,7 +262,7 @@ export function getOrgEntitlementOverrides(token: string | null | undefined, org
 export function updateOrgEntitlementOverrides(
   token: string | null | undefined,
   organizationId: string,
-  patches: { code: string; limitValue: number | null }[],
+  patches: ({ code: string; limitValue: number | null } | { code: string; enabled: boolean })[],
 ) {
   return request<OrgEntitlementOverrideRow[]>(`/api/platform/organizations/${encodeURIComponent(organizationId)}/entitlements`, token, {
     method: 'PATCH',
