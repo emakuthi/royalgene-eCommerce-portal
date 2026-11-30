@@ -26,7 +26,7 @@ const exactPattern = (value: string): string => value.replace(/[\\%_]/g, (c) => 
  * Archiving only one row would leave the other shops' copies in their
  * out-of-stock lists. Without a SKU the product stands alone.
  */
-async function sameItemProducts(
+export async function sameItemProducts(
   organizationId: string,
   product: { id: string; kind: string | null; sku: string | null },
 ): Promise<Array<{ id: string; kind: string | null }>> {

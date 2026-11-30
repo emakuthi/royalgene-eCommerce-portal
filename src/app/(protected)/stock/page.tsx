@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { useHydratedAuth } from '@/lib/hooks';
 import { usePortalStore } from '@/lib/store';
 import { toast } from 'sonner';
-import { Archive, ArchiveRestore, Search, Eye, ArrowRightLeft, MoreHorizontal, RefreshCw, Grid3x3, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Globe, EyeOff, Search, Eye, ArrowRightLeft, MoreHorizontal, RefreshCw, Grid3x3, Trash2, X } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
@@ -129,6 +129,8 @@ function StockManagementContent() {
   // Archived products live in their own view so they stop showing as "out of stock" for months.
   const [showArchived, setShowArchived] = useState(false);
   const [archivingId, setArchivingId] = useState<string | null>(null);
+  // "Show on website" only matters to a workspace with a website (or whose plan includes one).
+  const [hasWebsite, setHasWebsite] = useState(false);
   const [loadingAll, setLoadingAll] = useState(false);
   // Bulk selection/delete (admins only — see isAdmin below). Keyed by Product.id,
   // not ShopStock.id: a bulk delete removes the PRODUCT from every shop (same
@@ -294,6 +296,14 @@ function StockManagementContent() {
   // server enforce it, but bulk delete has no such per-row confirmation
   // step to lean on, so it's worth gating the controls themselves too.
   const isAdmin = authUser?.role === 'admin' || authUser?.role === 'super_admin';
+
+  useEffect(() => {
+    if (!token || !isAdmin) return;
+    fetch('/api/portal/online-orders/status', { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => r.json())
+      .then((json) => setHasWebsite(Boolean(json?.success && json.data?.store)))
+      .catch(() => { /* ignore */ });
+  }, [token, isAdmin]);
   // Only admins can load every shop; anyone else without a shop picked sees
   // their first shop, labelled with its name.
   const showsEveryShop = activeTab === 'all' || (isAdmin && !currentShop);
@@ -654,6 +664,51 @@ function StockManagementContent() {
     }
   };
 
+  // Keep a product off the website, or show it again; every shop's copy (same SKU) changes together.
+  const setOnWebsite = async (row: ApiShopStock, shown: boolean) => {
+    const product = getProductFromRow(row);
+    if (!product?.id || !token) return;
+    setArchivingId(product.id);
+    try {
+      const res = await fetch(`/api/portal/products/${product.id}/website`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ shown }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        toast.error(json.error || 'Could not update the product');
+        return;
+      }
+      const changed = new Set<string>(json.data?.productIds ?? [product.id]);
+      const patch = (rows: ApiShopStock[]) => rows.map(r => {
+        const p = getProductFromRow(r);
+        if (!p?.id || !changed.has(p.id)) return r;
+        const next = { ...p, isHidden: !shown };
+        return { ...r, ...(r.product ? { product: next } : {}), ...(r.Product ? { Product: next } : {}) };
+      });
+      setStocks(patch);
+      setAllStocks(patch);
+      toast.success(json.message || (shown ? 'Now shown on your website' : 'Hidden from your website'));
+    } catch {
+      toast.error('Could not update the product');
+    } finally {
+      setArchivingId(null);
+    }
+  };
+
+  const websiteMenuItem = (row: ApiShopStock) => {
+    if (!isAdmin || !hasWebsite) return null;
+    const hidden = Boolean(getProductFromRow(row)?.isHidden);
+    const busy = archivingId === getProductFromRow(row)?.id;
+    return (
+      <DropdownMenuItem disabled={busy} onClick={() => setOnWebsite(row, hidden)} className="cursor-pointer gap-2">
+        {hidden ? <Globe className="h-4 w-4 text-gray-500" /> : <EyeOff className="h-4 w-4 text-gray-500" />}
+        {hidden ? 'Show on website' : 'Hide from website'}
+      </DropdownMenuItem>
+    );
+  };
+
   const archiveMenuItem = (row: ApiShopStock) => {
     if (!isAdmin) return null;
     const archived = isArchivedRow(row);
@@ -888,6 +943,7 @@ function StockManagementContent() {
                           >
                             <RefreshCw className="h-4 w-4 text-gray-500" />Restock
                           </DropdownMenuItem>
+                          {websiteMenuItem(stock)}
                           {archiveMenuItem(stock)}
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -1014,7 +1070,8 @@ function StockManagementContent() {
                                 <RefreshCw className="h-4 w-4 text-gray-500" />
                                 Restock
                               </DropdownMenuItem>
-                              {archiveMenuItem(stock)}
+                              {websiteMenuItem(stock)}
+                          {archiveMenuItem(stock)}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </td>

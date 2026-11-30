@@ -199,6 +199,8 @@ export interface Product {
   taxType?: 'A' | 'B' | 'C' | 'D';
   /** Set while the product is archived (not available to restock); cleared by Unarchive or by adding stock. */
   archivedAt?: string | null;
+  /** Kept off the workspace's website (the storefront); still sold in the shops. */
+  isHidden?: boolean;
   createdAt: string;
   updatedAt: string;
 }
