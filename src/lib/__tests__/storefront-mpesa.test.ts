@@ -28,7 +28,9 @@ beforeEach(() => {
   state.order = { id: 'o1', organizationId: 'org-1', orderNumber: 'ORD-7', total: 1499.5, paymentStatus: 'pending', status: 'pending' };
   state.latest = null;
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('isStorefrontRequest', () => {
   it('trusts only the exact shared secret, and nothing when it is not set', () => {

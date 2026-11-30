@@ -14,7 +14,7 @@ export type { DomainInstructions, DomainState } from './domains';
 // The script also removes the site of a domain no workspace uses any more.
 
 /** The VPS's public address, for customers' A records. */
-const SERVER_IP = process.env.CUSTOM_DOMAIN_SERVER_IP || '195.110.58.34';
+export const SERVER_IP = process.env.CUSTOM_DOMAIN_SERVER_IP || '195.110.58.34';
 /** The VPS nginx answers this on port 80 for any host (see the script). */
 const CHECK_PATH = '/.well-known/acme-challenge/royaltrack-domain-check';
 const CHECK_BODY = 'royaltrack-ok';

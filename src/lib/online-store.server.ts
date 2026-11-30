@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase-client';
 import { FeatureCode, hasFeature } from '@/lib/entitlements/entitlement-service.server';
 import { starterProfile, validateStoreProfile, withDefaults, type StoreProfile } from '@/lib/online-store-profile';
 import { isMpesaEnabled } from '@/lib/mpesa-payments.server';
+import { domainReachesServer, SERVER_IP } from '@/lib/domains.server';
 
 /**
  * A workspace's online store: the website the storefront (royalgene-eCommerce)
@@ -58,6 +59,11 @@ export interface OnlineStore {
   storeAddress: string;
   /** The workspace's own domain, e.g. "shop.co.ke" (no www.), or null. */
   domain: string | null;
+  /**
+   * For the own domain: the DNS records to set, and whether it reaches our server yet.
+   * The VPS then issues its certificate within minutes (scripts/vps/custom-domains.sh).
+   */
+  domainSetup: { aRecord: string; wwwCname: string; connected: boolean } | null;
   profile: StoreProfile;
   /** What's still missing before the store can go live ([] when ready). */
   profileProblems: string[];
@@ -123,14 +129,15 @@ function effectiveProfile(org: OrgRow, saved: string | undefined): StoreProfile 
 }
 
 export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
-  const [org, allowed, profileRow, whatsappRow, methodsRow, detailsRow, promptsAvailable] = await Promise.all([
-    readOrg(orgId),
+  const org = await readOrg(orgId);
+  const [allowed, profileRow, whatsappRow, methodsRow, detailsRow, promptsAvailable, connected] = await Promise.all([
     hasFeature(orgId, FeatureCode.ONLINE_STORE),
     readSetting(orgId, PROFILE_KEY),
     readSetting(orgId, WHATSAPP_KEY),
     readSetting(orgId, METHODS_KEY),
     readSetting(orgId, DETAILS_KEY),
     isMpesaEnabled(orgId).catch(() => false),
+    org.storeDomain ? domainReachesServer(org.storeDomain).catch(() => false) : Promise.resolve(false),
   ]);
   const profile = effectiveProfile(org, profileRow?.value);
   const methods = (parseJson(methodsRow?.value) ?? {}) as { mpesa?: { enabled?: boolean }; card?: { enabled?: boolean } };
@@ -140,6 +147,7 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
     enabled: Boolean(org.storeEnabled),
     storeAddress: `https://${org.slug}.${STORE_ROOT_DOMAIN}`,
     domain: org.storeDomain,
+    domainSetup: org.storeDomain ? { aRecord: SERVER_IP, wwwCname: org.storeDomain, connected } : null,
     profile,
     profileProblems: validateStoreProfile(profile).errors,
     whatsappNumber: whatsappRow?.value ?? '',
