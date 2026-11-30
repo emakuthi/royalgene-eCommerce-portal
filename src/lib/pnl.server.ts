@@ -1,5 +1,6 @@
 import 'server-only';
 import { supabaseAdmin } from './supabase-client';
+import { fetchAllRows } from './fetch-all.server';
 
 /**
  * Monthly profit-and-loss, in the tenant BASE currency (callers convert to the
@@ -37,14 +38,16 @@ export async function buildPnlTrend(
   const startDate = startIso.slice(0, 10);
 
   // Sales in window
-  let salesQ = supabaseAdmin
-    .from('SalesEntry')
-    .select('baseAmount, totalAmount, costPrice, quantity, createdAt, shopId')
-    .eq('organizationId', organizationId)
-    .is('deletedAt', null)
-    .gte('createdAt', startIso);
-  if (opts.shopId) salesQ = salesQ.eq('shopId', opts.shopId);
-  const { data: sales } = await salesQ;
+  const { data: sales } = await fetchAllRows<Record<string, unknown>>((from, to) => {
+    let salesQ = supabaseAdmin
+      .from('SalesEntry')
+      .select('id, baseAmount, totalAmount, costPrice, quantity, createdAt, shopId')
+      .eq('organizationId', organizationId)
+      .is('deletedAt', null)
+      .gte('createdAt', startIso);
+    if (opts.shopId) salesQ = salesQ.eq('shopId', opts.shopId);
+    return salesQ.order('id').range(from, to);
+  });
 
   // Expenses in window (by expenseDate)
   let expQ = supabaseAdmin
@@ -63,7 +66,7 @@ export async function buildPnlTrend(
     buckets.set(monthKey(d), { month: monthKey(d), revenue: 0, grossProfit: 0, expenses: 0, netProfit: 0 });
   }
 
-  for (const s of (sales as Record<string, unknown>[]) ?? []) {
+  for (const s of sales) {
     const key = monthKey(new Date(s.createdAt as string));
     const b = buckets.get(key);
     if (!b) continue;
