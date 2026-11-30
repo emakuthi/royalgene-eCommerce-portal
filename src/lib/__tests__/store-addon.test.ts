@@ -117,6 +117,19 @@ describe('online store add-on', () => {
     expect((await readStoreAddon(TRIAL))!.paidThrough).toBe(expected.toISOString());
   });
 
+  it('a new price retires only the changed Paystack plan, and old card subscribers are still recognised', async () => {
+    mockTables.PlatformAddon[0] = { ...mockTables.PlatformAddon[0], paystackMonthlyPlanCode: 'PLN_old_m', paystackAnnualPlanCode: 'PLN_old_y', retiredPaystackPlanCodes: [] };
+    const { updateAddonPrice, addonIntervalForPlanCode, getAddonPrice } = await import('../store-addon.server');
+    await updateAddonPrice({ monthlyPrice: 1500, annualPrice: 10000, trialDays: 7 });
+    const price = (await getAddonPrice())!;
+    expect(price.monthlyPriceKobo).toBe(150000);
+    expect(price.paystackMonthlyPlanCode).toBeNull(); // minted again at the new price on the next card checkout
+    expect(price.paystackAnnualPlanCode).toBe('PLN_old_y'); // yearly price unchanged
+    expect(price.trialDays).toBe(7);
+    expect(await addonIntervalForPlanCode('PLN_old_m')).toBe('monthly');
+    await expect(updateAddonPrice({ monthlyPrice: 0, annualPrice: 10000, trialDays: 7 })).rejects.toThrow('above 0');
+  });
+
   it('offers the free trial once', async () => {
     const { startStoreTrial } = await import('../store-addon.server');
     await expect(startStoreTrial(TRIAL)).rejects.toThrow('already been used');
