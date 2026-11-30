@@ -1,6 +1,6 @@
 import 'server-only';
 import { supabaseAdmin } from './supabase-client';
-import { createExpense, categoryNameMap } from './expenses.server';
+import { createExpense, categoryNameMap, resolveExpenseShop } from './expenses.server';
 import logger from './logger';
 import { businessDateKey } from '@/lib/business-time';
 
@@ -96,10 +96,12 @@ export async function createRecurring(
   const interval = Math.max(1, Math.floor(Number(input.interval) || 1));
   const currency = input.currency && /^[A-Za-z]{3}$/.test(input.currency) ? input.currency.toUpperCase() : undefined;
   const nextRunDate = input.startDate && /^\d{4}-\d{2}-\d{2}$/.test(input.startDate) ? input.startDate : todayStr();
+  const shop = await resolveExpenseShop(organizationId, input.shopId);
+  if (!shop.ok) return { ok: false, error: shop.error };
 
   const row = {
     organizationId,
-    shopId: input.shopId ?? null,
+    shopId: shop.shopId,
     categoryId: input.categoryId ?? null,
     amount,
     currency: currency ?? 'KES',
@@ -133,7 +135,11 @@ export async function updateRecurring(
   if (patch.description !== undefined) updates.description = patch.description;
   if (patch.endDate !== undefined) updates.endDate = patch.endDate;
   if (patch.categoryId !== undefined) updates.categoryId = patch.categoryId;
-  if (patch.shopId !== undefined) updates.shopId = patch.shopId;
+  if (patch.shopId) {
+    const shop = await resolveExpenseShop(organizationId, patch.shopId);
+    if (!shop.ok) return null;
+    updates.shopId = shop.shopId;
+  }
   const { data, error } = await supabaseAdmin
     .from('RecurringExpense')
     .update(updates)
@@ -199,7 +205,7 @@ export async function generateDue(organizationId?: string): Promise<{ generated:
         description: tpl.description,
         expenseDate: runDate,
         recordedBy: null,
-      });
+      }, { allowNoShop: true });
       if (!res.ok) { logger.warn('generateDue: createExpense failed', { id: tpl.id, error: res.error }); break; }
       generated++;
       tpl.lastGeneratedDate = runDate;

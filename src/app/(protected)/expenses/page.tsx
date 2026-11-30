@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { useHydratedAuth } from '@/lib/hooks';
+import { usePortalStore } from '@/lib/store';
 import { useBranding } from '@/lib/branding-context';
 import { formatMoney } from '@/lib/currency';
 import { toast } from 'sonner';
@@ -31,12 +32,15 @@ interface Recurring {
 export default function ExpensesPage() {
   const { token } = useHydratedAuth();
   const base = useBranding().branding.currency;
+  const currentShop = usePortalStore(s => s.currentShop);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [shops, setShops] = useState<Shop[]>([]);
   const [currencies, setCurrencies] = useState<string[]>([base]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
+  // List filter: '' = every shop combined, 'none' = expenses still without a shop, else a shop id.
+  const [listShop, setListShop] = useState('');
 
   // add form
   const [amount, setAmount] = useState('');
@@ -93,6 +97,13 @@ export default function ExpensesPage() {
 
   useEffect(() => { void loadAll(); }, [loadAll]);
 
+  // Every expense belongs to a shop: start the form on the shop picked in the portal, or the only one.
+  useEffect(() => {
+    if (shopId || shops.length === 0) return;
+    if (currentShop && shops.some(s => s.id === currentShop.id)) setShopId(currentShop.id);
+    else if (shops.length === 1) setShopId(shops[0].id);
+  }, [shops, currentShop, shopId]);
+
   const loadReceipts = useCallback(async () => {
     if (!token) return;
     const status = await getDriveStatus(token);
@@ -130,6 +141,7 @@ export default function ExpensesPage() {
   async function addExpense() {
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt <= 0) { toast.error('Enter a valid amount'); return; }
+    if (!shopId) { toast.error('Choose the shop this expense is for'); return; }
     setSaving(true);
     try {
       const res = await fetch('/api/portal/expenses', {
@@ -187,6 +199,7 @@ export default function ExpensesPage() {
   async function addRecurring() {
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt <= 0) { toast.error('Enter a valid amount above first'); return; }
+    if (!shopId) { toast.error('Choose the shop above first'); return; }
     setRSaving(true);
     try {
       const res = await fetch('/api/portal/recurring-expenses', {
@@ -227,7 +240,26 @@ export default function ExpensesPage() {
     } finally { setRunning(false); }
   }
 
-  const totalBase = expenses.reduce((s, e) => s + (e.baseAmount || 0), 0);
+  const shownExpenses = expenses.filter(e => (listShop === '' ? true : listShop === 'none' ? !e.shopId : e.shopId === listShop));
+  const totalBase = shownExpenses.reduce((s, e) => s + (e.baseAmount || 0), 0);
+  const unassignedCount = expenses.filter(e => !e.shopId).length;
+  // "All shops": what each shop spent, biggest first.
+  const perShopTotals = shops
+    .map(s => ({ ...s, total: expenses.filter(e => e.shopId === s.id).reduce((t, e) => t + (e.baseAmount || 0), 0) }))
+    .filter(s => s.total > 0)
+    .sort((a, b) => b.total - a.total);
+
+  async function assignShop(expense: Expense, newShopId: string) {
+    if (!newShopId) return;
+    const res = await fetch(`/api/portal/expenses/${expense.id}`, { method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ shopId: newShopId }) });
+    const j = await res.json().catch(() => ({}));
+    if (j?.success) {
+      toast.success(`Expense moved to ${shops.find(s => s.id === newShopId)?.name ?? 'the shop'}`);
+      setExpenses(prev => prev.map(e => (e.id === expense.id ? { ...e, shopId: newShopId } : e)));
+    } else {
+      toast.error(j?.error || 'Could not change the shop');
+    }
+  }
 
   // A plain render helper (not a nested component), so rows don't remount on each render.
   function receiptButton(expense: Expense) {
@@ -248,7 +280,14 @@ export default function ExpensesPage() {
       </button>
     );
   }
-  const shopName = (id: string | null) => (id ? shops.find(s => s.id === id)?.name ?? '—' : 'All shops');
+  const shopName = (id: string | null) => (id ? shops.find(s => s.id === id)?.name ?? '—' : 'No shop');
+  // An expense from before every expense needed a shop: pick one so it counts in that shop's profit.
+  const shopCell = (e: Expense) => e.shopId ? shopName(e.shopId) : (
+    <select aria-label="Assign a shop" defaultValue="" onChange={ev => void assignShop(e, ev.target.value)} className="rounded border border-amber-400 bg-white dark:bg-gray-900 text-amber-700 dark:text-amber-400 px-1 py-0.5 text-xs">
+      <option value="" disabled>No shop: assign…</option>
+      {shops.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+    </select>
+  );
   const freqLabel = (r: Recurring) => {
     const unit = { daily: 'day', weekly: 'week', monthly: 'month' }[r.frequency];
     return r.interval > 1 ? `every ${r.interval} ${unit}s` : ({ daily: 'daily', weekly: 'weekly', monthly: 'monthly' } as const)[r.frequency];
@@ -281,9 +320,9 @@ export default function ExpensesPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-gray-500 mb-1">Shop (optional)</label>
-                <select value={shopId} onChange={e => setShopId(e.target.value)} className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 px-2 py-2 text-sm">
-                  <option value="">All shops (org-wide)</option>
+                <label className="block text-xs text-gray-500 mb-1">Shop</label>
+                <select value={shopId} onChange={e => setShopId(e.target.value)} required className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 px-2 py-2 text-sm">
+                  <option value="" disabled>Choose a shop</option>
                   {shops.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </div>
@@ -414,26 +453,45 @@ export default function ExpensesPage() {
           <CardContent className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h2 className="text-lg font-semibold">Recent expenses</h2>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <select aria-label="Show expenses for" value={listShop} onChange={e => setListShop(e.target.value)} className="rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 px-2 py-1.5 text-sm">
+                  <option value="">All shops</option>
+                  {shops.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {unassignedCount > 0 && <option value="none">No shop ({unassignedCount})</option>}
+                </select>
                 <span className="text-sm text-gray-500">Total: <strong>{formatMoney(totalBase, base)}</strong></span>
                 <Button variant="outline" size="sm" onClick={exportCsv} disabled={expenses.length === 0}><Download className="h-3.5 w-3.5 mr-1" />Export CSV</Button>
               </div>
             </div>
+            {listShop === '' && perShopTotals.length > 1 && (
+              <div className="flex flex-wrap gap-2 mb-3 text-xs">
+                {perShopTotals.map(s => (
+                  <button key={s.id} onClick={() => setListShop(s.id)} className="rounded-full bg-gray-100 dark:bg-gray-800 px-2.5 py-1 text-gray-700 dark:text-gray-300">
+                    {s.name}: <strong>{formatMoney(s.total, base)}</strong>
+                  </button>
+                ))}
+              </div>
+            )}
+            {unassignedCount > 0 && (
+              <p className="text-xs text-amber-700 dark:text-amber-400 mb-3">
+                {unassignedCount} expense{unassignedCount === 1 ? ' has' : 's have'} no shop, so no shop&apos;s profit includes {unassignedCount === 1 ? 'it' : 'them'}. Pick a shop for each in the list.
+              </p>
+            )}
             {loading ? (
               <p className="text-sm text-muted-foreground py-6 text-center">Loading…</p>
-            ) : expenses.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-6 text-center">No expenses recorded yet.</p>
+            ) : shownExpenses.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-6 text-center">{expenses.length === 0 ? 'No expenses recorded yet.' : 'No expenses for this shop.'}</p>
             ) : (
               <>
               <ul className="sm:hidden divide-y divide-gray-100 dark:divide-gray-800">
-                {expenses.map(e => (
+                {shownExpenses.map(e => (
                   <li key={e.id} className="py-3 flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="font-medium">
                         {formatMoney(e.amount, e.currency)}
                         {e.currency !== base && <span className="text-xs font-normal text-gray-500"> ≈ {formatMoney(e.baseAmount, base)}</span>}
                       </div>
-                      <div className="text-xs text-gray-500 truncate">{e.expenseDate} · {e.categoryName ?? 'No category'} · {shopName(e.shopId)}</div>
+                      <div className="text-xs text-gray-500 truncate">{e.expenseDate} · {e.categoryName ?? 'No category'} · {shopCell(e)}</div>
                       {e.description && <div className="text-sm truncate">{e.description}</div>}
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
@@ -449,11 +507,11 @@ export default function ExpensesPage() {
                     <tr><th className="py-2">Date</th><th>Category</th><th>Shop</th><th>Amount</th><th>In {base}</th><th>Description</th>{drive?.canManageReceipts && <th>Receipt</th>}<th></th></tr>
                   </thead>
                   <tbody>
-                    {expenses.map(e => (
+                    {shownExpenses.map(e => (
                       <tr key={e.id} className="border-t border-gray-100 dark:border-gray-800">
                         <td className="py-2 whitespace-nowrap">{e.expenseDate}</td>
                         <td>{e.categoryName ?? '—'}</td>
-                        <td>{shopName(e.shopId)}</td>
+                        <td>{shopCell(e)}</td>
                         <td className="whitespace-nowrap">{formatMoney(e.amount, e.currency)}</td>
                         <td className="whitespace-nowrap">{e.currency === base ? '—' : formatMoney(e.baseAmount, base)}</td>
                         <td className="max-w-[16rem] truncate">{e.description ?? ''}</td>

@@ -8,12 +8,16 @@ import { assertFeatureEnabled } from '@/lib/entitlements/enforce.server';
 import { FeatureCode } from '@/lib/entitlements/feature-codes';
 import { canViewCostData } from '@/lib/cost-visibility.server';
 import { businessDateKey } from '@/lib/business-time';
+import { fetchAllRows } from '@/lib/fetch-all.server';
+import { shopPnl } from '@/lib/shop-pnl';
 
 interface SaleRecord {
   id?: string;
+  shopId?: string | null;
   productId: string;
   quantity: number;
   totalAmount: number;
+  baseAmount?: number | null;
   /** Snapshot of the product's cost price AT THE TIME OF THIS SALE — see SalesEntry migration 20260920_02. Null for a sale recorded before that column existed. */
   costPrice?: number | null;
   createdAt: string;
@@ -60,6 +64,7 @@ export async function GET(request: NextRequest) {
     // completely unimplemented here: the page just showed an empty state
     // for that choice, however the date-range filter was set.
     let shopIds: string[];
+    let shopNames: Array<{ id: string; name: string }> = [];
     if (requestedShopId) {
       // Verify the requested shop belongs to the caller's own organization
       // before returning any figures for it (super_admin exempt).
@@ -79,14 +84,15 @@ export async function GET(request: NextRequest) {
     } else if (isAdmin && payload.organizationId) {
       const { data: orgShops, error: orgShopsError } = await supabaseAdmin
         .from('Shop')
-        .select('id')
+        .select('id, name')
         .eq('organizationId', payload.organizationId)
         .eq('isActive', true);
       if (orgShopsError) {
         logger.error('Portal analytics: failed to resolve org shops', { error: orgShopsError.message, organizationId: payload.organizationId });
         return jsonResponse({ success: false, error: 'Failed to fetch analytics' }, 500);
       }
-      shopIds = (orgShops ?? []).map((s: { id: string }) => s.id);
+      shopNames = (orgShops ?? []) as Array<{ id: string; name: string }>;
+      shopIds = shopNames.map((s) => s.id);
     } else {
       logger.warn('Analytics failed: shop ID required', { endpoint: '/api/portal/analytics' });
       return jsonResponse({ success: false, error: 'Shop ID required' }, 400);
@@ -115,13 +121,15 @@ export async function GET(request: NextRequest) {
     }
 
     // Get sales entries in range
-    const { data: sales, error: salesError } = await supabaseAdmin
+    const { data: sales, error: salesError } = await fetchAllRows<SaleRecord>((from, to) => supabaseAdmin
       .from('SalesEntry')
-      .select('id, productId, quantity, totalAmount, costPrice, createdAt')
+      .select('id, shopId, productId, quantity, totalAmount, baseAmount, costPrice, createdAt')
       .in('shopId', shopIds)
       .is('deletedAt', null)
       .gte('createdAt', startDate.toISOString())
-      .lte('createdAt', now.toISOString());
+      .lte('createdAt', now.toISOString())
+      .order('id')
+      .range(from, to));
 
     if (salesError) {
       logger.error('Portal analytics: supabase sales query failed', { error: salesError.message, shopIds });
@@ -198,17 +206,19 @@ export async function GET(request: NextRequest) {
     // all-shops (admin) view counts every expense in the org, including
     // org-wide ones with no shopId.
     let totalExpenses = 0;
+    let expenseList: Array<{ shopId: string | null; baseAmount: number }> = [];
     if (payload.organizationId) {
       let expenseQuery = supabaseAdmin
         .from('Expense')
-        .select('baseAmount')
+        .select('shopId, baseAmount')
         .eq('organizationId', payload.organizationId)
         .is('deletedAt', null)
         .gte('expenseDate', businessDateKey(startDate))
         .lte('expenseDate', businessDateKey(now));
       if (requestedShopId) expenseQuery = expenseQuery.eq('shopId', requestedShopId);
       const { data: expenseRows } = await expenseQuery;
-      totalExpenses = ((expenseRows as { baseAmount: number }[]) ?? []).reduce(
+      expenseList = (expenseRows as Array<{ shopId: string | null; baseAmount: number }>) ?? [];
+      totalExpenses = expenseList.reduce(
         (sum, e) => sum + (Number(e.baseAmount) || 0),
         0,
       );
@@ -230,7 +240,10 @@ export async function GET(request: NextRequest) {
     const gatedSalesData = showCost ? salesData : salesData.map(({ profit: _p, ...rest }) => rest);
     const gatedTopProducts = showCost ? topProducts : topProducts.map(({ profit: _p, ...rest }) => rest);
 
-    return jsonResponse({ success: true, data: { summary: { totalSales, totalProfit: showCost ? totalProfit : null, avgMargin: showCost ? avgMargin : null, totalExpenses: showCost ? totalExpenses : null, netProfit: showCost ? netProfit : null, netMargin: showCost ? netMargin : null, totalTransactions: salesList.length }, salesData: gatedSalesData, topProducts: gatedTopProducts } }, 200);
+    // All shops: each shop's profit after its own expenses, to spot the shops losing money.
+    const perShop = showCost && !requestedShopId ? shopPnl({ shops: shopNames, sales: salesList, expenses: expenseList }) : null;
+
+    return jsonResponse({ success: true, data: { summary: { totalSales, totalProfit: showCost ? totalProfit : null, avgMargin: showCost ? avgMargin : null, totalExpenses: showCost ? totalExpenses : null, netProfit: showCost ? netProfit : null, netMargin: showCost ? netMargin : null, totalTransactions: salesList.length }, salesData: gatedSalesData, topProducts: gatedTopProducts, byShop: perShop?.byShop ?? null, unassignedExpenses: perShop?.unassignedExpenses ?? null } }, 200);
   } catch (error) {
     logger.error('Analytics error', {
       error: error instanceof Error ? error.message : String(error),

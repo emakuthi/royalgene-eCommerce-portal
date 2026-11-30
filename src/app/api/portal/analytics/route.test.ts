@@ -24,11 +24,11 @@ vi.mock('@/lib/cost-visibility.server', () => ({
 }));
 
 // Two active shops for org-1, plus the sales rows a query against them should return.
-const shops = [{ id: 'shop-a' }, { id: 'shop-b' }];
+const shops = [{ id: 'shop-a', name: 'Shop A' }, { id: 'shop-b', name: 'Shop B' }];
 const salesByShopIds: Record<string, unknown> = {
   'shop-a,shop-b': [
-    { id: 's1', productId: 'p1', quantity: 2, totalAmount: 2000, costPrice: 600, createdAt: '2026-09-20T10:00:00Z' },
-    { id: 's2', productId: 'p1', quantity: 1, totalAmount: 1000, costPrice: 600, createdAt: '2026-09-21T10:00:00Z' },
+    { id: 's1', shopId: 'shop-a', productId: 'p1', quantity: 2, totalAmount: 2000, costPrice: 600, createdAt: '2026-09-20T10:00:00Z' },
+    { id: 's2', shopId: 'shop-b', productId: 'p1', quantity: 1, totalAmount: 1000, costPrice: 600, createdAt: '2026-09-21T10:00:00Z' },
   ],
   'shop-a': [
     { id: 's1', productId: 'p1', quantity: 2, totalAmount: 2000, costPrice: 600, createdAt: '2026-09-20T10:00:00Z' },
@@ -44,6 +44,8 @@ function chainable(table: string) {
   q.gte = () => q;
   q.lte = () => q;
   q.is = () => q;
+  q.order = () => q;
+  q.range = () => q;
   q.in = (col: string, vals: string[]) => { inFilters[col] = vals; return q; };
   q.maybeSingle = async () => {
     if (table === 'Shop') return { data: shops.find(s => s.id === inFilters.id) ?? null };
@@ -97,6 +99,11 @@ describe('GET /api/portal/analytics', () => {
     expect(res.status).toBe(200);
     expect(json.data.summary.totalSales).toBe(3000); // both shops' sales combined
     expect(json.data.summary.totalTransactions).toBe(2);
+    // Each shop's own figures, for the per-shop profit chart (the mock has no expenses).
+    expect(json.data.byShop).toEqual([
+      { shopId: 'shop-b', name: 'Shop B', sales: 1000, grossProfit: 400, expenses: 0, netProfit: 400 },
+      { shopId: 'shop-a', name: 'Shop A', sales: 2000, grossProfit: 800, expenses: 0, netProfit: 800 },
+    ]);
   });
 
   it('a single shopId still scopes to just that shop, unchanged', async () => {

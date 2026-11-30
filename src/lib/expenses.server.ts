@@ -146,10 +146,31 @@ export async function expenseTotalBase(organizationId: string, opts: { shopId?: 
   return ((data as { baseAmount?: number }[]) ?? []).reduce((s, r) => s + (Number(r.baseAmount) || 0), 0);
 }
 
+/**
+ * The shop an expense is charged to. Every expense belongs to a shop, so each
+ * shop's net profit is its own sales less its own costs. Without one, a
+ * workspace with a single shop uses it; otherwise the caller must choose.
+ */
+export async function resolveExpenseShop(organizationId: string, shopId: string | null | undefined): Promise<{ ok: true; shopId: string } | { ok: false; error: string }> {
+  if (shopId) {
+    const { data } = await supabaseAdmin.from('Shop').select('id').eq('id', shopId).eq('organizationId', organizationId).is('deletedAt', null).maybeSingle();
+    return data ? { ok: true, shopId } : { ok: false, error: 'Shop not found' };
+  }
+  const { data: shops } = await supabaseAdmin.from('Shop').select('id').eq('organizationId', organizationId).eq('isActive', true).is('deletedAt', null).limit(2);
+  if (shops && shops.length === 1) return { ok: true, shopId: (shops[0] as { id: string }).id };
+  return { ok: false, error: 'Choose the shop this expense is for. If your app has no shop field, update it.' };
+}
+
 export async function createExpense(
   organizationId: string,
   input: { shopId?: string | null; categoryId?: string | null; amount: number; currency?: string; description?: string | null; expenseDate?: string; recordedBy?: string | null },
+  /** Recurring templates made before expenses needed a shop still generate, unassigned, rather than silently stop. */
+  opts: { allowNoShop?: boolean } = {},
 ): Promise<{ ok: true; expense: Expense } | { ok: false; error: string }> {
+  let shopId: string | null = null;
+  const shop = await resolveExpenseShop(organizationId, input.shopId);
+  if (shop.ok) shopId = shop.shopId;
+  else if (!(opts.allowNoShop && !input.shopId)) return { ok: false, error: shop.error };
   const { currency: baseCurrency } = await getOrgCurrency(organizationId);
   const currency = input.currency && /^[A-Za-z]{3}$/.test(input.currency) ? input.currency.toUpperCase() : baseCurrency;
   let exchangeRate = 1;
@@ -163,7 +184,7 @@ export async function createExpense(
 
   const row = {
     organizationId,
-    shopId: input.shopId ?? null,
+    shopId,
     categoryId: input.categoryId ?? null,
     amount,
     currency,
@@ -188,7 +209,12 @@ export async function updateExpense(
   recordedBy: string | null = null,
 ): Promise<Expense | null> {
   const updates: Record<string, unknown> = { updatedAt: new Date().toISOString() };
-  if (patch.shopId !== undefined) updates.shopId = patch.shopId;
+  // An expense can move to another shop but not back to none.
+  if (patch.shopId) {
+    const shop = await resolveExpenseShop(organizationId, patch.shopId);
+    if (!shop.ok) return null;
+    updates.shopId = shop.shopId;
+  }
   if (patch.categoryId !== undefined) updates.categoryId = patch.categoryId;
   if (patch.description !== undefined) updates.description = patch.description;
   if (patch.expenseDate !== undefined) updates.expenseDate = patch.expenseDate;

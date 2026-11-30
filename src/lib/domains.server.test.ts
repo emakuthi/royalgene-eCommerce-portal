@@ -49,7 +49,7 @@ describe('custom domains on the VPS', () => {
     updates.length = 0;
     resolved = new Error('ENOTFOUND');
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it('saves a new domain as pending with the VPS records to add', async () => {
     unreachable();

@@ -109,6 +109,118 @@ interface PnlMonth {
 }
 
 /** 600000 → "600K", 1250000 → "1.3M" — full numbers squeezed the plot area on phones. */
+interface ShopPnl { shopId: string; name: string; sales: number; grossProfit: number; expenses: number; netProfit: number }
+
+/**
+ * All-shops view: how the period's expenses split across shops, and each
+ * shop's profit after its own expenses, so the owner can see which shop
+ * loses money. Bars: expenses (one colour, biggest first); net profit
+ * (green above zero, red below, with "Loss" in the table, not colour alone).
+ */
+function ShopBreakdown({ rows, unassigned, rate, currency, fmt, gridStroke, axisStroke, tooltipStyle }: {
+  rows: ShopPnl[]; unassigned: number; rate: number; currency: string; fmt: (base: number) => string;
+  gridStroke: string; axisStroke: string; tooltipStyle: React.CSSProperties;
+}) {
+  const totalExpenses = rows.reduce((s, r) => s + r.expenses, 0) + unassigned;
+  const expenseBars = [...rows]
+    .filter((r) => r.expenses > 0)
+    .sort((a, b) => b.expenses - a.expenses)
+    .map((r) => ({ name: r.name, expenses: Math.round(r.expenses * rate), share: totalExpenses > 0 ? (r.expenses / totalExpenses) * 100 : 0 }));
+  if (unassigned > 0) expenseBars.push({ name: 'No shop', expenses: Math.round(unassigned * rate), share: (unassigned / totalExpenses) * 100 });
+  const netBars = rows.map((r) => ({ name: r.name, net: Math.round(r.netProfit * rate) }));
+  const losing = rows.filter((r) => r.netProfit < 0);
+  const barHeight = (n: number) => Math.max(160, n * 44 + 40);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Receipt className="h-5 w-5 text-rose-600 dark:text-rose-400" />
+            <div>
+              <CardTitle>Expenses by shop</CardTitle>
+              <CardDescription>{totalExpenses > 0 ? `${fmt(totalExpenses)} in this period` : 'No expenses in this period'}</CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {expenseBars.length > 0 ? (
+            <ResponsiveContainer width="100%" height={barHeight(expenseBars.length)}>
+              <BarChart data={expenseBars} layout="vertical" margin={{ left: 8, right: 16 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
+                <XAxis type="number" stroke={axisStroke} fontSize={12} tickLine={false} tickFormatter={compactTick} />
+                <YAxis type="category" dataKey="name" stroke={axisStroke} fontSize={12} tickLine={false} width={96} />
+                <Tooltip contentStyle={tooltipStyle} formatter={(value: number, _n, item) => [`${formatMoney(Number(value), currency)} (${(item.payload as { share: number }).share.toFixed(0)}%)`, 'Expenses']} />
+                <Bar dataKey="expenses" fill="#f43f5e" radius={[0, 4, 4, 0]} barSize={22} name="Expenses" />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <p className="text-sm text-gray-500 py-6 text-center">Record expenses against a shop to see how they split.</p>
+          )}
+          {unassigned > 0 && (
+            <p className="text-xs text-amber-700 dark:text-amber-400 mt-2">
+              {fmt(unassigned)} of expenses have no shop, so no shop&apos;s profit includes them. Open Expenses to assign them.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Wallet className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+            <div>
+              <CardTitle>Net profit by shop</CardTitle>
+              <CardDescription>
+                {losing.length > 0 ? `${losing.map((r) => r.name).join(', ')} ${losing.length === 1 ? 'is' : 'are'} making a loss` : 'Gross profit less each shop’s own expenses'}
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <ResponsiveContainer width="100%" height={barHeight(netBars.length)}>
+            <BarChart data={netBars} layout="vertical" margin={{ left: 8, right: 16 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
+              <XAxis type="number" stroke={axisStroke} fontSize={12} tickLine={false} tickFormatter={compactTick} />
+              <YAxis type="category" dataKey="name" stroke={axisStroke} fontSize={12} tickLine={false} width={96} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => [formatMoney(Number(value), currency), 'Net profit']} />
+              <Bar dataKey="net" radius={[0, 4, 4, 0]} barSize={22} name="Net profit">
+                {netBars.map((b) => <Cell key={b.name} fill={b.net < 0 ? '#ef4444' : '#10b981'} />)}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-gray-500">
+                  <th className="py-1 pr-2 font-medium">Shop</th>
+                  <th className="py-1 px-2 font-medium text-right">Sales</th>
+                  <th className="py-1 px-2 font-medium text-right">Gross profit</th>
+                  <th className="py-1 px-2 font-medium text-right">Expenses</th>
+                  <th className="py-1 pl-2 font-medium text-right">Net profit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {rows.map((r) => (
+                  <tr key={r.shopId}>
+                    <td className="py-1.5 pr-2">{r.name}</td>
+                    <td className="py-1.5 px-2 text-right tabular-nums">{fmt(r.sales)}</td>
+                    <td className="py-1.5 px-2 text-right tabular-nums">{fmt(r.grossProfit)}</td>
+                    <td className="py-1.5 px-2 text-right tabular-nums">{fmt(r.expenses)}</td>
+                    <td className={`py-1.5 pl-2 text-right tabular-nums font-medium ${r.netProfit < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      {fmt(r.netProfit)}{r.netProfit < 0 && <span className="ml-1 text-xs">(Loss)</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 const compactTick = (v: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
 
 const CHART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
@@ -278,6 +390,9 @@ export default function AnalyticsPage() {
   const [pnl, setPnl] = useState<PnlMonth[]>([]);
   // Profit/expense figures are owner/admin-only (API returns null otherwise).
   const [canSeeProfit, setCanSeeProfit] = useState(true);
+  // All shops: each shop's sales, gross profit, own expenses and net (losers first), plus expenses with no shop.
+  const [byShop, setByShop] = useState<ShopPnl[] | null>(null);
+  const [unassignedExpenses, setUnassignedExpenses] = useState(0);
 
   // Org-wide stock on hand and its value, per shop — admins only, and
   // deliberately independent of dateRange/currentShop (see the API route's
@@ -324,6 +439,8 @@ export default function AnalyticsPage() {
           const data = await response.json();
           if (data.success) {
             const { salesData: rawSalesData, topProducts: rawTopProducts, summary: rawSummary } = data.data;
+            setByShop(Array.isArray(data.data.byShop) ? data.data.byShop : null);
+            setUnassignedExpenses(Number(data.data.unassignedExpenses) || 0);
 
             const processedSalesData: SalesData[] = (rawSalesData || []).map((item: RawSalesItem) => {
               const transactionCount = item.transactions || 1;
@@ -738,6 +855,22 @@ export default function AnalyticsPage() {
               )}
             </CardContent>
           </Card>
+        )}
+
+        {/* ============================================ */}
+        {/*  PER SHOP: EXPENSES AND NET PROFIT           */}
+        {/* ============================================ */}
+        {!loading && !currentShop && canSeeProfit && byShop && byShop.length > 0 && (
+          <ShopBreakdown
+            rows={byShop}
+            unassigned={unassignedExpenses}
+            rate={reportRate}
+            currency={reportingCurrency}
+            fmt={fmt}
+            gridStroke={gridStroke}
+            axisStroke={axisStroke}
+            tooltipStyle={tooltipStyle}
+          />
         )}
 
         {/* ============================================ */}
