@@ -37,6 +37,8 @@ export interface PlatformAddon {
   trialDays: number;
   paystackMonthlyPlanCode: string | null;
   paystackAnnualPlanCode: string | null;
+  /** Paystack plans of earlier prices: card subscribers on them still renew at that price. */
+  retiredPaystackPlanCodes?: { code: string; interval: AddonInterval }[] | null;
 }
 
 export interface StoreAddon {
@@ -98,6 +100,7 @@ export function isAddonTrialing(addon: StoreAddon | null, now: Date = new Date()
 export async function startStoreTrial(organizationId: string, now: Date = new Date()): Promise<StoreAddon> {
   const [price, existing] = await Promise.all([getAddonPrice(), readStoreAddon(organizationId)]);
   if (!price) throw new StoreAddonError('The online store is not on sale yet.', 503);
+  if (price.trialDays <= 0) throw new StoreAddonError('There is no free trial at the moment.', 409, 'NO_TRIAL');
   if (existing) throw new StoreAddonError('Your free trial has already been used.', 409, 'TRIAL_USED');
   const row = {
     organizationId,
@@ -129,14 +132,86 @@ async function ensurePaystackCode(price: PlatformAddon, interval: AddonInterval)
   return code;
 }
 
+/** Every Paystack plan code that is the add-on's, current or from an earlier price, with its interval. */
+export function addonPlanCodes(price: PlatformAddon | null): Map<string, AddonInterval> {
+  const codes = new Map<string, AddonInterval>();
+  if (!price) return codes;
+  for (const retired of price.retiredPaystackPlanCodes ?? []) codes.set(retired.code, retired.interval);
+  if (price.paystackMonthlyPlanCode) codes.set(price.paystackMonthlyPlanCode, 'monthly');
+  if (price.paystackAnnualPlanCode) codes.set(price.paystackAnnualPlanCode, 'annually');
+  return codes;
+}
+
 /** Which interval an add-on Paystack plan code is for, or null when it isn't the add-on's. */
 export async function addonIntervalForPlanCode(planCode: string | null | undefined): Promise<AddonInterval | null> {
   if (!planCode) return null;
+  return addonPlanCodes(await getAddonPrice()).get(planCode) ?? null;
+}
+
+export interface AddonPriceInput {
+  /** Major units (KES), whole numbers. */
+  monthlyPrice: number;
+  annualPrice: number;
+  trialDays: number;
+}
+
+/**
+ * The super admin's price editor. A changed price retires that interval's
+ * Paystack plan (new card checkouts mint a new one at the new price); card
+ * subscribers already on it keep renewing at their old price. M-Pesa
+ * payments always use the current price.
+ */
+export async function updateAddonPrice(input: AddonPriceInput): Promise<PlatformAddon> {
+  const whole = (n: unknown, min: number, max: number) => typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
+  if (!whole(input.monthlyPrice, 1, 1_000_000) || !whole(input.annualPrice, 1, 10_000_000)) {
+    throw new StoreAddonError('Prices must be whole amounts above 0.');
+  }
+  if (!whole(input.trialDays, 0, 90)) throw new StoreAddonError('The free trial must be 0 to 90 days.');
   const price = await getAddonPrice();
-  if (!price) return null;
-  if (price.paystackMonthlyPlanCode === planCode) return 'monthly';
-  if (price.paystackAnnualPlanCode === planCode) return 'annually';
-  return null;
+  if (!price) throw new StoreAddonError('The online store add-on is not set up yet.', 503);
+
+  const monthlyPriceKobo = input.monthlyPrice * 100;
+  const annualPriceKobo = input.annualPrice * 100;
+  const retired = [...(price.retiredPaystackPlanCodes ?? [])];
+  const patch: Record<string, unknown> = { monthlyPriceKobo, annualPriceKobo, trialDays: input.trialDays, updatedAt: new Date().toISOString() };
+  if (monthlyPriceKobo !== price.monthlyPriceKobo && price.paystackMonthlyPlanCode) {
+    retired.push({ code: price.paystackMonthlyPlanCode, interval: 'monthly' });
+    patch.paystackMonthlyPlanCode = null;
+  }
+  if (annualPriceKobo !== price.annualPriceKobo && price.paystackAnnualPlanCode) {
+    retired.push({ code: price.paystackAnnualPlanCode, interval: 'annually' });
+    patch.paystackAnnualPlanCode = null;
+  }
+  if (retired.length !== (price.retiredPaystackPlanCodes ?? []).length) patch.retiredPaystackPlanCodes = retired;
+
+  const { data, error } = await supabaseAdmin.from('PlatformAddon').update(patch).eq('code', price.code).select('*').single();
+  if (error) {
+    if (/retiredPaystackPlanCodes/.test(error.message)) throw new StoreAddonError('Run migration 20261202_02 before changing a price that has card subscribers.', 503);
+    throw new Error(error.message);
+  }
+  await recordBillingEvent({
+    eventType: 'store_addon.price_changed',
+    payload: { from: { monthly: price.monthlyPriceKobo, annual: price.annualPriceKobo, trialDays: price.trialDays }, to: { monthly: monthlyPriceKobo, annual: annualPriceKobo, trialDays: input.trialDays } },
+  });
+  return data as PlatformAddon;
+}
+
+export interface AddonCounts {
+  trialing: number;
+  paying: number;
+  renewingByCard: number;
+}
+
+/** How many workspaces are in the free trial, paid up, and renewing by card. */
+export async function getAddonCounts(now: Date = new Date()): Promise<AddonCounts> {
+  const { data, error } = await supabaseAdmin.from('StoreAddon').select('*');
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as StoreAddon[];
+  return {
+    trialing: rows.filter((r) => isAddonTrialing(r, now)).length,
+    paying: rows.filter((r) => isAddonActive(r, now) && !isAddonTrialing(r, now)).length,
+    renewingByCard: rows.filter((r) => r.paystackPlanCode && isAddonActive(r, now)).length,
+  };
 }
 
 export interface AddonCheckoutInput {
@@ -242,8 +317,7 @@ export async function saveAddonSubscriptionCode(organizationId: string, subscrip
 /** The customer's add-on subscriptions that will still charge the card. */
 async function renewingAddonCodes(customerCode: string | null | undefined): Promise<string[]> {
   if (!customerCode) return [];
-  const price = await getAddonPrice();
-  const addonCodes = new Set([price?.paystackMonthlyPlanCode, price?.paystackAnnualPlanCode].filter(Boolean));
+  const addonCodes = addonPlanCodes(await getAddonPrice());
   const customerId = await fetchCustomerId(customerCode);
   if (customerId === null) return [];
   const result = await listCustomerSubscriptions(customerId);

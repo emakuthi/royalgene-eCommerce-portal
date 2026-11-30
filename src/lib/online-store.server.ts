@@ -173,7 +173,7 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
     addon: {
       access,
       onSale: Boolean(price),
-      trialAvailable: Boolean(price) && !addonRow,
+      trialAvailable: Boolean(price && price.trialDays > 0) && !addonRow,
       trialDays: price?.trialDays ?? 0,
       trialing: isAddonTrialing(addonRow),
       trialEnd: addonRow?.trialEnd ?? null,
