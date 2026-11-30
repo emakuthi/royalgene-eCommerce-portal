@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useHydratedAuth } from "@/lib/hooks";
 import { uploadProductImage } from "@/lib/image-utils";
-import type { StoreProfile } from "@/lib/online-store-profile";
+import { STORE_TYPES, type StoreProfile } from "@/lib/online-store-profile";
 
 interface OnlineStore {
   allowed: boolean;
@@ -498,6 +498,104 @@ export default function OnlineStorePage() {
                     "fromKES",
                     e.target.value === "" ? 0 : Number(e.target.value),
                   )
+                }
+              />
+            </Field>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Search &amp; content</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Field
+                label="About your store"
+                hint="One or two sentences on what you sell. Shown on Google, your home page and the footer."
+              >
+                <textarea
+                  rows={2}
+                  value={profile.content.description}
+                  maxLength={300}
+                  placeholder="e.g. Fresh fruit and vegetables from Kisumu farms, delivered the same day."
+                  onChange={(e) =>
+                    set("content", "description", e.target.value)
+                  }
+                  className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm"
+                />
+              </Field>
+            </div>
+            <Field
+              label="Google title (optional)"
+              hint={`Shown after your name: "${profile.business.name || "Your store"} - ${profile.content.title || "Shop online in Kenya"}"`}
+            >
+              <Input
+                value={profile.content.title}
+                maxLength={70}
+                placeholder="e.g. Fresh Groceries in Kisumu"
+                onChange={(e) => set("content", "title", e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Kind of shop"
+              hint="Helps Google show your store for the right searches."
+            >
+              <select
+                value={profile.content.storeType}
+                onChange={(e) => set("content", "storeType", e.target.value)}
+                className="h-9 w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 px-3 text-sm"
+              >
+                {STORE_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              label="Returns window (days)"
+              hint="Days after delivery a customer may return an item. 0 means you only take back faulty or wrong items. Your return policy page follows this."
+            >
+              <Input
+                type="number"
+                min={0}
+                max={90}
+                value={profile.content.returnDays}
+                onChange={(e) =>
+                  set(
+                    "content",
+                    "returnDays",
+                    e.target.value === ""
+                      ? 0
+                      : Math.round(Number(e.target.value)),
+                  )
+                }
+              />
+            </Field>
+            <div className="hidden sm:block" />
+            <Field
+              label="Google Ads conversion (optional)"
+              hint="Counts each order in your Google Ads account, e.g. AW-123456789/AbCdEf."
+            >
+              <Input
+                value={profile.marketing.googleAdsConversion}
+                maxLength={60}
+                placeholder="AW-…/…"
+                onChange={(e) =>
+                  set("marketing", "googleAdsConversion", e.target.value.trim())
+                }
+              />
+            </Field>
+            <Field
+              label="Google Search Console code (optional)"
+              hint="From Search Console's HTML tag method. Pasting the whole tag works too."
+            >
+              <Input
+                value={profile.marketing.googleVerification}
+                maxLength={300}
+                onChange={(e) =>
+                  set("marketing", "googleVerification", e.target.value.trim())
                 }
               />
             </Field>

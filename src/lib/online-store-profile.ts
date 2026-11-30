@@ -38,7 +38,43 @@ export interface StoreProfile {
     /** Lowest delivery fee in KES; 0 means delivery is free */
     fromKES: number;
   };
+  content: {
+    /** One or two sentences on what the store sells: search results, home page, footer */
+    description: string;
+    /** What the home page title says after the store name, e.g. "Women's Dresses & Shoes in Kenya" */
+    title: string;
+    /** The kind of shop, for search engines (a schema.org type from STORE_TYPES) */
+    storeType: string;
+    /** Days after delivery a shopper may return an item; 0 = only faulty or wrong items */
+    returnDays: number;
+  };
+  marketing: {
+    /** Google Ads "order placed" conversion, "AW-123456789/AbC-dEf"; empty = no Google Ads tag */
+    googleAdsConversion: string;
+    /** Google Search Console HTML-tag verification code */
+    googleVerification: string;
+  };
 }
+
+/** Kinds of shop a store can be, as schema.org types with the name owners see */
+export const STORE_TYPES: { value: string; label: string }[] = [
+  { value: 'Store', label: 'General shop' },
+  { value: 'ClothingStore', label: 'Clothing & fashion' },
+  { value: 'ShoeStore', label: 'Shoes' },
+  { value: 'JewelryStore', label: 'Jewellery & accessories' },
+  { value: 'HealthAndBeautyBusiness', label: 'Beauty & cosmetics' },
+  { value: 'ElectronicsStore', label: 'Electronics & phones' },
+  { value: 'ComputerStore', label: 'Computers' },
+  { value: 'GroceryStore', label: 'Groceries & supermarket' },
+  { value: 'HardwareStore', label: 'Hardware & building' },
+  { value: 'HomeGoodsStore', label: 'Home & kitchen' },
+  { value: 'FurnitureStore', label: 'Furniture' },
+  { value: 'BookStore', label: 'Books & stationery' },
+  { value: 'SportingGoodsStore', label: 'Sports' },
+  { value: 'ToyStore', label: 'Toys & baby' },
+  { value: 'PetStore', label: 'Pets' },
+  { value: 'AutoPartsStore', label: 'Motor spares' },
+];
 
 export const DEFAULT_STORE_PROFILE: StoreProfile = {
   brand: {
@@ -63,6 +99,16 @@ export const DEFAULT_STORE_PROFILE: StoreProfile = {
   delivery: {
     fromKES: 100,
   },
+  content: {
+    description: 'Dresses, shoes and premium fabrics, curated for women who dress with intent.',
+    title: "Women's Dresses & Shoes in Kenya",
+    storeType: 'ClothingStore',
+    returnDays: 7,
+  },
+  marketing: {
+    googleAdsConversion: '',
+    googleVerification: '',
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -71,6 +117,14 @@ export const DEFAULT_STORE_PROFILE: StoreProfile = {
 const HEX = /^#[0-9a-f]{6}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?[0-9 ()-]{7,20}$/;
+const ADS_CONVERSION = /^AW-\d{6,15}\/[\w-]{4,40}$/;
+const VERIFICATION = /^[\w-]{10,100}$/;
+
+/** The Search Console code, also when the whole <meta ... content="..."> tag is pasted */
+function verificationCode(value: unknown): string {
+  const v = text(value, 300);
+  return /content=["']([^"']+)["']/i.exec(v)?.[1]?.trim() ?? v;
+}
 
 function text(value: unknown, max: number): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -104,6 +158,8 @@ export function validateStoreProfile(input: unknown): { profile: StoreProfile; e
   const business = src.business ?? {};
   const social = src.social ?? {};
   const delivery = src.delivery ?? {};
+  const content = src.content ?? {};
+  const marketing = src.marketing ?? {};
   const errors: string[] = [];
 
   const primaryColor = text(brand.primaryColor, 7);
@@ -135,6 +191,19 @@ export function validateStoreProfile(input: unknown): { profile: StoreProfile; e
   const fromKES = Number(delivery.fromKES);
   if (!Number.isFinite(fromKES) || fromKES < 0 || fromKES > 100000) errors.push('Delivery fee must be between 0 and 100,000.');
 
+  const storeType = text(content.storeType, 40) || 'Store';
+  if (!STORE_TYPES.some((t) => t.value === storeType)) errors.push('Choose what kind of shop this is.');
+
+  const returnDays = Number(content.returnDays ?? 0);
+  if (!Number.isInteger(returnDays) || returnDays < 0 || returnDays > 90) errors.push('Returns window must be 0 to 90 days.');
+
+  const googleAdsConversion = text(marketing.googleAdsConversion, 60);
+  if (googleAdsConversion && !ADS_CONVERSION.test(googleAdsConversion)) {
+    errors.push('Google Ads conversion must look like AW-123456789/AbCdEf.');
+  }
+  const googleVerification = verificationCode(marketing.googleVerification);
+  if (googleVerification && !VERIFICATION.test(googleVerification)) errors.push('Enter the Google verification code (the content="…" value).');
+
   return {
     errors,
     profile: {
@@ -149,6 +218,13 @@ export function validateStoreProfile(input: unknown): { profile: StoreProfile; e
       },
       social: { instagram: socials.instagram || '', facebook: socials.facebook || '', tiktok: socials.tiktok || '' },
       delivery: { fromKES: Math.round(fromKES) },
+      content: {
+        description: text(content.description, 300),
+        title: text(content.title, 70),
+        storeType,
+        returnDays: Number.isInteger(returnDays) ? returnDays : 0,
+      },
+      marketing: { googleAdsConversion, googleVerification },
     },
   };
 }
@@ -186,6 +262,18 @@ export function starterProfile(org: { name?: string | null; tagline?: string | n
     business: { name, email: '', phone: '', location: 'Kenya', address: '', hours: '' },
     social: { instagram: '', facebook: '', tiktok: '' },
     delivery: { fromKES: DEFAULT_STORE_PROFILE.delivery.fromKES },
+    content: { description: '', title: '', storeType: 'Store', returnDays: 0 },
+    marketing: { googleAdsConversion: '', googleVerification: '' },
   };
 }
 
+/**
+ * A profile change from an older client (one that doesn't know about every
+ * section) keeps the current values of the sections it leaves out.
+ */
+export function mergeProfile(current: StoreProfile, input: unknown): Record<string, unknown> {
+  const src = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const merged: Record<string, unknown> = { ...current };
+  for (const key of Object.keys(current)) if (src[key] !== undefined) merged[key] = src[key];
+  return merged;
+}
