@@ -8,32 +8,38 @@
 -- The rest stay without a shop; the Expenses page asks an admin to assign them.
 
 WITH single AS (
-  SELECT "organizationId", min(id::text)::uuid AS "shopId"
+  SELECT "organizationId", min(id)::uuid AS "shopId"
     FROM "Shop"
    WHERE "deletedAt" IS NULL
    GROUP BY "organizationId"
   HAVING count(*) = 1
+     AND min(id) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 )
 UPDATE "Expense" e SET "shopId" = single."shopId", "updatedAt" = now()
   FROM single
  WHERE e."shopId" IS NULL AND e."organizationId" = single."organizationId";
 
 WITH single AS (
-  SELECT "organizationId", min(id::text)::uuid AS "shopId"
+  SELECT "organizationId", min(id)::uuid AS "shopId"
     FROM "Shop"
    WHERE "deletedAt" IS NULL
    GROUP BY "organizationId"
   HAVING count(*) = 1
+     AND min(id) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 )
 UPDATE "RecurringExpense" r SET "shopId" = single."shopId", "updatedAt" = now()
   FROM single
  WHERE r."shopId" IS NULL AND r."organizationId" = single."organizationId";
 
+-- Staff whose position sees every shop (src/lib/shop-access.server.ts) are left out.
 UPDATE "Expense" e SET "shopId" = pu."shopId"::uuid, "updatedAt" = now()
   FROM "PortalUser" pu
  WHERE e."shopId" IS NULL
    AND e."recordedBy" IS NOT NULL
-   AND pu."userId"::text = e."recordedBy"::text
+   AND pu."userId" = e."recordedBy"
    AND pu."organizationId" = e."organizationId"
-   AND pu."shopId" IS NOT NULL
-   AND coalesce(pu.role, '') NOT IN ('admin', 'super_admin', 'shop_owner', 'owner');
+   AND pu."shopId" ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+   AND pu."isActive"
+   AND pu.position NOT IN ('admin', 'owner', 'shop_owner', 'manager', 'shop_manager', 'archived')
+   AND (SELECT count(*) FROM "PortalUser" p2
+         WHERE p2."userId" = pu."userId" AND p2."organizationId" = pu."organizationId" AND p2."isActive") = 1;
