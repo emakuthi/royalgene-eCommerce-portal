@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Globe, ExternalLink, Upload, AlertTriangle } from "lucide-react";
+import { Globe, ExternalLink, Upload } from "lucide-react";
 import PortalHeader from "@/components/portal/PortalHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,9 +12,11 @@ import { Label } from "@/components/ui/label";
 import { useHydratedAuth } from "@/lib/hooks";
 import { uploadProductImage } from "@/lib/image-utils";
 import { STORE_TYPES, type StoreProfile } from "@/lib/online-store-profile";
+import StoreAddonPanel, { type StoreAddonInfo } from "./store-addon-panel";
 
 interface OnlineStore {
   allowed: boolean;
+  addon: StoreAddonInfo;
   enabled: boolean;
   storeAddress: string;
   domain: string | null;
@@ -123,6 +125,36 @@ export default function OnlineStorePage() {
     void load();
   }, [load]);
 
+  // Back from Paystack (paying for the online store): record the payment
+  // straight away, in case its webhook hasn't arrived yet.
+  useEffect(() => {
+    if (!token) return;
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get("reference") || params.get("trxref");
+    if (!reference) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (params.get("checkout") === "cancelled") {
+      toast.info("Payment cancelled");
+      return;
+    }
+    void fetch(
+      `/api/portal/online-store/addon?reference=${encodeURIComponent(reference)}`,
+      { headers: headers(), cache: "no-store" },
+    )
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.success && json.data?.status === "success") {
+          apply(json.data.store);
+          toast.success("Payment received. Your online store is paid for.");
+        } else if (json?.success) {
+          toast.error(json.data?.gatewayResponse || "The payment was not completed");
+        } else {
+          toast.error(json?.error || "Could not check the payment");
+        }
+      })
+      .catch(() => toast.error("Could not check the payment"));
+  }, [token, headers]);
+
   const put = async (
     body: Record<string, unknown>,
     kind: "save" | "switch",
@@ -219,14 +251,11 @@ export default function OnlineStorePage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {!store.allowed && !live && (
-              <p className="flex items-start gap-2 rounded-md bg-amber-50 dark:bg-amber-900/30 p-3 text-sm text-amber-800 dark:text-amber-200">
-                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-                Your plan doesn&apos;t include an online store yet. You can fill
-                in your details now, and switch the store on once it&apos;s
-                added to your plan.
-              </p>
-            )}
+            <StoreAddonPanel
+              addon={store.addon}
+              token={token}
+              onStore={(data) => apply(data as OnlineStore)}
+            />
             <div className="flex flex-wrap items-center gap-3">
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${live ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"}`}

@@ -4,7 +4,8 @@ import { jsonResponse, optionsResponse } from '@/lib/apiResponse';
 import { getOrganizationById } from '@/lib/organizations.server';
 import { cancelSubscription } from '@/lib/entitlements/subscription-status.server';
 import { getBillingProvider } from '@/lib/billing/get-billing-provider';
-import { fetchCustomerId, listCustomerSubscriptions } from '@/lib/paystack.server';
+import { fetchCustomerId, listCustomerSubscriptions, planCodeOf } from '@/lib/paystack.server';
+import { getAddonPrice } from '@/lib/store-addon.server';
 import { supabaseAdmin } from '@/lib/supabase-client';
 import logger from '@/lib/logger';
 
@@ -50,7 +51,12 @@ async function renewingSubscriptionCodes(customerCode: string | null | undefined
   if (customerId === null) return [];
   const result = await listCustomerSubscriptions(customerId);
   if (!result.ok) return [];
-  return result.data.filter((s) => s.status === 'active' || s.status === 'attention').map((s) => s.subscription_code);
+  // The online store add-on renews on its own subscription; cancelling the plan leaves it alone.
+  const price = await getAddonPrice();
+  const addonCodes = new Set([price?.paystackMonthlyPlanCode, price?.paystackAnnualPlanCode].filter(Boolean));
+  return result.data
+    .filter((s) => (s.status === 'active' || s.status === 'attention') && !addonCodes.has(planCodeOf(s.plan) ?? ''))
+    .map((s) => s.subscription_code);
 }
 
 export function OPTIONS() {

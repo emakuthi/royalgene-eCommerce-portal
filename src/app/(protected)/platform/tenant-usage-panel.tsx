@@ -95,8 +95,8 @@ export function TenantUsagePanel({ token, orgId }: { token: string | null | unde
     }
   };
 
-  // The online store (website) is sold as its own deal, so it can be switched on or off for one
-  // workspace whatever its plan says; "Plan decides" removes the override.
+  // The online store (website) is a paid add-on (Enterprise includes it). "Free (exempt)" lets one
+  // workspace run it without paying; "Off" closes it; "Plan / add-on" removes the override.
   const storeOverride = overrides.find((o) => o.code === FeatureCode.ONLINE_STORE);
   const storeChoice = storeOverride ? (storeOverride.enabled ? 'on' : 'off') : 'plan';
   const setStoreChoice = async (choice: 'plan' | 'on' | 'off') => {
@@ -108,7 +108,9 @@ export function TenantUsagePanel({ token, orgId }: { token: string | null | unde
         : await updateOrgEntitlementOverrides(token, orgId, [{ code: FeatureCode.ONLINE_STORE, enabled: choice === 'on' }]);
     setBusyCode(null);
     if (res.ok && res.success) {
-      toast.success(choice === 'plan' ? 'Online store now follows the plan' : `Online store ${choice} for this workspace`);
+      toast.success(
+        choice === 'plan' ? 'Online store now follows the plan and add-on' : choice === 'on' ? 'Online store is free for this workspace' : 'Online store switched off for this workspace',
+      );
       void load();
     } else {
       toast.error(res.error || 'Failed to change the online store');
@@ -147,7 +149,7 @@ export function TenantUsagePanel({ token, orgId }: { token: string | null | unde
             disabled={busyCode !== null}
             onClick={() => setStoreChoice(choice)}
           >
-            {choice === 'plan' ? 'Plan decides' : choice === 'on' ? 'On' : 'Off'}
+            {choice === 'plan' ? 'Plan / add-on' : choice === 'on' ? 'Free (exempt)' : 'Off'}
           </Button>
         ))}
         <span className="text-xs text-gray-500 dark:text-gray-400">

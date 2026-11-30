@@ -5,6 +5,7 @@ import { forwardWebhook, relayTargetFor } from '@/lib/paystack-relay.server';
 import { getPlanById, getPlanByPaystackCode } from '@/lib/billing-plans.server';
 import { supabaseAdmin } from '@/lib/supabase-client';
 import { applySuccessfulSubscription, recordBillingEvent } from '@/lib/billing.server';
+import { addonIntervalForPlanCode, applyStoreAddonPayment, saveAddonSubscriptionCode, STORE_ADDON_CODE } from '@/lib/store-addon.server';
 import logger from '@/lib/logger';
 
 // POST /api/webhooks/paystack — called by Paystack's servers, not by our
@@ -54,7 +55,28 @@ export async function POST(request: NextRequest) {
   // Only charge.success actually activates a subscription — other events
   // (subscription.create, invoice.*, etc.) are logged for audit but don't
   // change Organization state yet, per the plan's non-goals.
-  if (eventType === 'charge.success' && reference && organizationId) {
+  // The online store add-on is paid separately from the plan: a checkout says so in its
+  // metadata, a renewal by being charged under one of the add-on's Paystack plans.
+  const addonInterval = eventType === 'charge.success' || eventType === 'subscription.create'
+    ? metadata.addon === STORE_ADDON_CODE
+      ? (metadata.interval === 'annually' ? 'annually' : 'monthly')
+      : await addonIntervalForPlanCode(planCodeOf(data.plan))
+    : null;
+
+  if (eventType === 'charge.success' && reference && organizationId && addonInterval) {
+    try {
+      await applyStoreAddonPayment({
+        organizationId,
+        interval: addonInterval,
+        reference,
+        paystackCustomerCode: customer?.customer_code ?? null,
+        paystackSubscriptionCode: typeof data.subscription_code === 'string' ? data.subscription_code : null,
+        paystackPlanCode: planCodeOf(data.plan),
+      });
+    } catch (err) {
+      logger.error('[paystack webhook] failed to apply the online store add-on', { error: err instanceof Error ? err.message : String(err), reference });
+    }
+  } else if (eventType === 'charge.success' && reference && organizationId) {
     const planId = typeof metadata.planId === 'string' ? metadata.planId : null;
     let interval: 'monthly' | 'annually' = metadata.interval === 'annually' ? 'annually' : 'monthly';
     let plan = planId ? await getPlanById(planId) : null;
@@ -88,7 +110,9 @@ export async function POST(request: NextRequest) {
 
   // The subscription code (needed to stop auto-renew on cancel) only arrives
   // on subscription.create, not on the charge itself.
-  if (eventType === 'subscription.create' && organizationId && typeof data.subscription_code === 'string') {
+  if (eventType === 'subscription.create' && organizationId && typeof data.subscription_code === 'string' && addonInterval) {
+    await saveAddonSubscriptionCode(organizationId, data.subscription_code);
+  } else if (eventType === 'subscription.create' && organizationId && typeof data.subscription_code === 'string') {
     await supabaseAdmin.from('Organization').update({ paystackSubscriptionCode: data.subscription_code }).eq('id', organizationId);
   }
 

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase-client';
-import { FeatureCode, hasFeature } from '@/lib/entitlements/entitlement-service.server';
+import { getOnlineStoreAccess, type OnlineStoreAccess } from '@/lib/entitlements/entitlement-service.server';
+import { getAddonPrice, isAddonTrialing, readStoreAddon } from '@/lib/store-addon.server';
 import { mergeProfile, starterProfile, validateStoreProfile, withDefaults, type StoreProfile } from '@/lib/online-store-profile';
 import { isMpesaEnabled } from '@/lib/mpesa-payments.server';
 import { domainReachesServer, SERVER_IP } from '@/lib/domains.server';
@@ -51,9 +52,32 @@ function pickStrings<T extends Record<string, string>>(shape: T, input: unknown)
   return out;
 }
 
+/** How the website is paid for, and what the owner can buy (the online store add-on). */
+export interface OnlineStoreAddonInfo {
+  /** See OnlineStoreAccess: exempt, included and addon may go live. */
+  access: OnlineStoreAccess;
+  /** The add-on is for sale (its price is set up). */
+  onSale: boolean;
+  /** The one free trial hasn't been used yet. */
+  trialAvailable: boolean;
+  trialDays: number;
+  /** In the free trial, with nothing paid yet. */
+  trialing: boolean;
+  trialEnd: string | null;
+  paidThrough: string | null;
+  interval: 'monthly' | 'annually' | null;
+  /** A card subscription renews it by itself. */
+  renewsByCard: boolean;
+  /** Prices in major units (KES), not cents. */
+  monthlyPrice: number;
+  annualPrice: number;
+  currency: string;
+}
+
 export interface OnlineStore {
-  /** Whether the workspace's plan (or a platform override) includes the online store. */
+  /** Whether the workspace's plan, the add-on or a platform switch lets the website go live. */
   allowed: boolean;
+  addon: OnlineStoreAddonInfo;
   enabled: boolean;
   /** https://<slug>.store.royalgenegroup.co.ke — always works once the store is on. */
   storeAddress: string;
@@ -130,8 +154,10 @@ function effectiveProfile(org: OrgRow, saved: string | undefined): StoreProfile 
 
 export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
   const org = await readOrg(orgId);
-  const [allowed, profileRow, whatsappRow, methodsRow, detailsRow, promptsAvailable, connected] = await Promise.all([
-    hasFeature(orgId, FeatureCode.ONLINE_STORE),
+  const [access, addonRow, price, profileRow, whatsappRow, methodsRow, detailsRow, promptsAvailable, connected] = await Promise.all([
+    getOnlineStoreAccess(orgId),
+    readStoreAddon(orgId),
+    getAddonPrice(),
     readSetting(orgId, PROFILE_KEY),
     readSetting(orgId, WHATSAPP_KEY),
     readSetting(orgId, METHODS_KEY),
@@ -143,7 +169,21 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
   const methods = (parseJson(methodsRow?.value) ?? {}) as { mpesa?: { enabled?: boolean }; card?: { enabled?: boolean } };
   const details = (parseJson(detailsRow?.value) ?? {}) as { mpesa?: unknown; card?: unknown };
   return {
-    allowed,
+    allowed: access === 'exempt' || access === 'included' || access === 'addon',
+    addon: {
+      access,
+      onSale: Boolean(price),
+      trialAvailable: Boolean(price) && !addonRow,
+      trialDays: price?.trialDays ?? 0,
+      trialing: isAddonTrialing(addonRow),
+      trialEnd: addonRow?.trialEnd ?? null,
+      paidThrough: addonRow?.paidThrough ?? null,
+      interval: addonRow?.interval ?? null,
+      renewsByCard: Boolean(addonRow?.paystackPlanCode),
+      monthlyPrice: (price?.monthlyPriceKobo ?? 0) / 100,
+      annualPrice: (price?.annualPriceKobo ?? 0) / 100,
+      currency: price?.currency ?? 'KES',
+    },
     enabled: Boolean(org.storeEnabled),
     storeAddress: `https://${org.slug}.${STORE_ROOT_DOMAIN}`,
     domain: org.storeDomain,
@@ -255,7 +295,7 @@ export async function updateOnlineStore(orgId: string, patch: OnlineStorePatch):
   if (patch.enabled !== undefined && patch.enabled !== current.enabled) {
     if (patch.enabled) {
       if (!current.allowed) {
-        throw new OnlineStoreError('Your plan does not include an online store. Upgrade, or contact us to add it.', 403);
+        throw new OnlineStoreError('Start the free trial or pay for the online store to switch your website on.', 403);
       }
       const problems = validateStoreProfile(profile).errors;
       if (problems.length) throw new OnlineStoreError(`Before going live: ${problems[0]}`, 400, problems);
