@@ -159,6 +159,8 @@ export async function listOnlineOrders(organizationId: string, limit = 200): Pro
 
 /** Whether this workspace takes website orders at all (so the apps show the Online orders screen). */
 export async function hasOnlineStore(organizationId: string): Promise<boolean> {
+  const { data: org } = await supabaseAdmin.from('Organization').select('storeEnabled').eq('id', organizationId).maybeSingle();
+  if ((org as { storeEnabled?: boolean } | null)?.storeEnabled) return true;
   const { count } = await supabaseAdmin
     .from('Order')
     .select('id', { count: 'exact', head: true })

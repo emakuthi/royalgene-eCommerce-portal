@@ -1,0 +1,496 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Globe, ExternalLink, Upload, AlertTriangle } from "lucide-react";
+import PortalHeader from "@/components/portal/PortalHeader";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useHydratedAuth } from "@/lib/hooks";
+import { uploadProductImage } from "@/lib/image-utils";
+import type { StoreProfile } from "@/lib/online-store-profile";
+
+interface OnlineStore {
+  allowed: boolean;
+  enabled: boolean;
+  storeAddress: string;
+  domain: string | null;
+  profile: StoreProfile;
+  profileProblems: string[];
+  whatsappNumber: string;
+  onlineOrdersShopId: string | null;
+}
+
+type Section = keyof StoreProfile;
+
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-1">
+      <Label className="text-sm">{label}</Label>
+      {children}
+      {hint && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">{hint}</p>
+      )}
+    </div>
+  );
+}
+
+export default function OnlineStorePage() {
+  const { token } = useHydratedAuth();
+  const [store, setStore] = useState<OnlineStore | null>(null);
+  const [profile, setProfile] = useState<StoreProfile | null>(null);
+  const [domain, setDomain] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<"save" | "switch" | "logo" | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const logoInput = useRef<HTMLInputElement | null>(null);
+
+  const headers = useCallback(
+    () => ({
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    }),
+    [token],
+  );
+
+  const apply = (data: OnlineStore) => {
+    setStore(data);
+    setProfile(data.profile);
+    setDomain(data.domain ?? "");
+    setWhatsapp(data.whatsappNumber);
+  };
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    try {
+      const json = await fetch("/api/portal/online-store", {
+        headers: headers(),
+        cache: "no-store",
+      }).then((r) => r.json());
+      if (!json?.success)
+        throw new Error(json?.error || "Could not load your online store");
+      apply(json.data);
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Could not load your online store",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [token, headers]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const put = async (
+    body: Record<string, unknown>,
+    kind: "save" | "switch",
+    done: string,
+  ) => {
+    setBusy(kind);
+    setProblems([]);
+    try {
+      const json = await fetch("/api/portal/online-store", {
+        method: "PUT",
+        headers: headers(),
+        body: JSON.stringify(body),
+      }).then((r) => r.json());
+      if (!json?.success) {
+        setProblems(json?.problems ?? []);
+        throw new Error(json?.error || "Could not save");
+      }
+      apply(json.data);
+      toast.success(done);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const set = <S extends Section>(
+    section: S,
+    field: keyof StoreProfile[S],
+    value: string | number,
+  ) =>
+    setProfile((p) =>
+      p ? { ...p, [section]: { ...p[section], [field]: value } } : p,
+    );
+
+  const uploadLogo = async (file: File) => {
+    setBusy("logo");
+    try {
+      const url = await uploadProductImage(
+        file,
+        "store-logo",
+        token ?? undefined,
+      );
+      set("brand", "logoUrl", url);
+      toast.success("Logo uploaded. Save to use it on your website.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Upload failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (loading || !store || !profile) {
+    return (
+      <div>
+        <PortalHeader
+          backHref="/dashboard"
+          title="Online store"
+          description="Your website: switch it on, and set the brand and details shoppers see."
+          breadcrumbs={[
+            { label: "Portal", href: "/portal" },
+            { label: "Online store" },
+          ]}
+        />
+        <p className="px-4 sm:px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
+          {loading ? "Loading…" : "Your online store could not be loaded."}
+        </p>
+      </div>
+    );
+  }
+
+  const live = store.enabled;
+  const siteUrl = store.domain
+    ? `https://www.${store.domain}`
+    : store.storeAddress;
+
+  return (
+    <div>
+      <PortalHeader
+        backHref="/dashboard"
+        title="Online store"
+        description="Your website: switch it on, and set the brand and details shoppers see."
+        breadcrumbs={[
+          { label: "Portal", href: "/portal" },
+          { label: "Online store" },
+        ]}
+      />
+
+      <div className="px-4 sm:px-6 py-4 space-y-6 max-w-3xl">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Globe className="h-5 w-5" /> Your website
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {!store.allowed && !live && (
+              <p className="flex items-start gap-2 rounded-md bg-amber-50 dark:bg-amber-900/30 p-3 text-sm text-amber-800 dark:text-amber-200">
+                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                Your plan doesn&apos;t include an online store yet. You can fill
+                in your details now, and switch the store on once it&apos;s
+                added to your plan.
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${live ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"}`}
+              >
+                {live ? "Live" : "Off"}
+              </span>
+              {live && (
+                <a
+                  href={siteUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-sm text-[hsl(var(--primary))] hover:underline"
+                >
+                  {siteUrl.replace(/^https:\/\//, "")}{" "}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+              <div className="ml-auto">
+                <Button
+                  size="sm"
+                  variant={live ? "outline" : "default"}
+                  disabled={busy !== null || (!live && !store.allowed)}
+                  onClick={() =>
+                    put(
+                      { enabled: !live },
+                      "switch",
+                      live ? "Your website is now off" : "Your website is live",
+                    )
+                  }
+                >
+                  {live ? "Switch off" : "Go live"}
+                </Button>
+              </div>
+            </div>
+            {!live && store.profileProblems.length > 0 && (
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Before going live: {store.profileProblems.join(" ")}
+              </p>
+            )}
+            <Field
+              label="Store address"
+              hint="Always works once your store is live."
+            >
+              <Input
+                value={store.storeAddress.replace(/^https:\/\//, "")}
+                readOnly
+                className="bg-gray-50 dark:bg-gray-900"
+              />
+            </Field>
+            <Field
+              label="Your own domain (optional)"
+              hint="e.g. myshop.co.ke. After saving, contact us to point the domain at your store."
+            >
+              <Input
+                value={domain}
+                placeholder="myshop.co.ke"
+                onChange={(e) => setDomain(e.target.value)}
+              />
+            </Field>
+            {store.onlineOrdersShopId === null && (
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                Choose which shop&apos;s stock your website sells on{" "}
+                <Link
+                  href="/online-orders"
+                  className="text-[hsl(var(--primary))] hover:underline"
+                >
+                  Online orders
+                </Link>
+                .
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Brand</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2 flex items-center gap-4">
+              <div className="h-16 w-16 rounded-lg border border-gray-200 dark:border-gray-800 flex items-center justify-center overflow-hidden bg-white">
+                {profile.brand.logoUrl ? (
+                  <img
+                    src={profile.brand.logoUrl}
+                    alt=""
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <span
+                    className="text-2xl font-semibold"
+                    style={{ color: profile.brand.primaryColor }}
+                  >
+                    {profile.brand.wordmark.charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <input
+                ref={logoInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void uploadLogo(f);
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => logoInput.current?.click()}
+              >
+                <Upload className="h-4 w-4 mr-1" />{" "}
+                {busy === "logo" ? "Uploading…" : "Upload logo"}
+              </Button>
+            </div>
+            <Field label="Logo text">
+              <Input
+                value={profile.brand.wordmark}
+                maxLength={30}
+                onChange={(e) => set("brand", "wordmark", e.target.value)}
+              />
+            </Field>
+            <Field label="Line under the logo">
+              <Input
+                value={profile.brand.tagline}
+                maxLength={30}
+                onChange={(e) => set("brand", "tagline", e.target.value)}
+              />
+            </Field>
+            <Field label="Brand colour">
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={profile.brand.primaryColor}
+                  onChange={(e) =>
+                    set("brand", "primaryColor", e.target.value.toUpperCase())
+                  }
+                  className="h-9 w-12 rounded border border-gray-300 dark:border-gray-700"
+                />
+                <Input
+                  value={profile.brand.primaryColor}
+                  maxLength={7}
+                  onChange={(e) => set("brand", "primaryColor", e.target.value)}
+                />
+              </div>
+            </Field>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Business details</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <Field label="Business name">
+              <Input
+                value={profile.business.name}
+                maxLength={80}
+                onChange={(e) => set("business", "name", e.target.value)}
+              />
+            </Field>
+            <Field label="Email">
+              <Input
+                type="email"
+                value={profile.business.email}
+                onChange={(e) => set("business", "email", e.target.value)}
+              />
+            </Field>
+            <Field label="Phone">
+              <Input
+                value={profile.business.phone}
+                placeholder="+254 7XX XXX XXX"
+                onChange={(e) => set("business", "phone", e.target.value)}
+              />
+            </Field>
+            <Field
+              label="WhatsApp for orders"
+              hint="Shoppers can ask about a product here. Leave empty to hide the button."
+            >
+              <Input
+                value={whatsapp}
+                placeholder="+254 7XX XXX XXX"
+                onChange={(e) => setWhatsapp(e.target.value)}
+              />
+            </Field>
+            <Field label="Town / area">
+              <Input
+                value={profile.business.location}
+                maxLength={80}
+                placeholder="Nairobi, Kenya"
+                onChange={(e) => set("business", "location", e.target.value)}
+              />
+            </Field>
+            <Field label="Street address (optional)">
+              <Input
+                value={profile.business.address}
+                maxLength={160}
+                onChange={(e) => set("business", "address", e.target.value)}
+              />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label="Opening hours (optional)">
+                <textarea
+                  rows={2}
+                  value={profile.business.hours}
+                  maxLength={160}
+                  onChange={(e) => set("business", "hours", e.target.value)}
+                  className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm"
+                />
+              </Field>
+            </div>
+            <Field
+              label="Delivery from (KES)"
+              hint="Your lowest delivery fee; 0 means free delivery."
+            >
+              <Input
+                type="number"
+                min={0}
+                value={profile.delivery.fromKES}
+                onChange={(e) =>
+                  set(
+                    "delivery",
+                    "fromKES",
+                    e.target.value === "" ? 0 : Number(e.target.value),
+                  )
+                }
+              />
+            </Field>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Social links (optional)</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-3">
+            {(["instagram", "facebook", "tiktok"] as const).map((k) => (
+              <Field
+                key={k}
+                label={
+                  k === "tiktok"
+                    ? "TikTok"
+                    : k.charAt(0).toUpperCase() + k.slice(1)
+                }
+              >
+                <Input
+                  value={profile.social[k]}
+                  placeholder="https://…"
+                  onChange={(e) => set("social", k, e.target.value)}
+                />
+              </Field>
+            ))}
+          </CardContent>
+        </Card>
+
+        {problems.length > 1 && (
+          <ul className="list-disc pl-5 text-sm text-red-600 space-y-0.5">
+            {problems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        )}
+
+        <div className="flex justify-end gap-2 pb-8">
+          <Button
+            variant="outline"
+            disabled={busy !== null}
+            onClick={() => store && apply(store)}
+          >
+            Discard changes
+          </Button>
+          <Button
+            disabled={busy !== null}
+            onClick={() =>
+              put(
+                {
+                  profile,
+                  domain: domain.trim() || null,
+                  whatsappNumber: whatsapp,
+                },
+                "save",
+                "Saved. Your website shows it within 5 minutes.",
+              )
+            }
+          >
+            {busy === "save" ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

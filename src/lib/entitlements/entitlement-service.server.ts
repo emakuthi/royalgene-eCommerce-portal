@@ -74,11 +74,26 @@ export async function getActiveSubscription(organizationId: string): Promise<Ent
   };
 }
 
+/** Features a super admin can switch on or off for one workspace, whatever its plan. */
+export const FEATURE_OVERRIDE_CODES = [FeatureCode.ONLINE_STORE] as const;
+
 export async function hasFeature(organizationId: string, feature: FeatureCodeValue): Promise<boolean> {
   const ctx = await getActiveSubscription(organizationId);
   if (!ctx) return false;
   if (ctx.isLegacyUnlimited) return true;
-  if (ctx.isRestricted || !ctx.plan) return false;
+  if (ctx.isRestricted) return false;
+
+  // A super admin's per-workspace switch (a custom deal or a pilot) wins over the plan.
+  if ((FEATURE_OVERRIDE_CODES as readonly string[]).includes(feature)) {
+    const { data: override } = await supabaseAdmin
+      .from('OrgEntitlementOverride')
+      .select('enabled')
+      .eq('organizationId', organizationId)
+      .eq('code', feature)
+      .maybeSingle();
+    if (override) return Boolean((override as { enabled: boolean }).enabled);
+  }
+  if (!ctx.plan) return false;
 
   const { data } = await supabaseAdmin
     .from('PlanEntitlement')
