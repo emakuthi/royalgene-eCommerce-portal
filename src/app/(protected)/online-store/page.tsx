@@ -22,6 +22,30 @@ interface OnlineStore {
   profileProblems: string[];
   whatsappNumber: string;
   onlineOrdersShopId: string | null;
+  payments: Payments;
+}
+
+interface Payments {
+  mpesaEnabled: boolean;
+  mpesa: {
+    instructions: string;
+    businessName: string;
+    businessPhone: string;
+    paybillNumber: string;
+    accountNumber: string;
+    additionalInfo: string;
+  };
+  bankEnabled: boolean;
+  bank: {
+    instructions: string;
+    bankName: string;
+    accountNumber: string;
+    accountHolder: string;
+    bankCode: string;
+    swiftCode: string;
+    additionalInfo: string;
+  };
+  promptsAvailable: boolean;
 }
 
 type Section = keyof StoreProfile;
@@ -52,6 +76,7 @@ export default function OnlineStorePage() {
   const [profile, setProfile] = useState<StoreProfile | null>(null);
   const [domain, setDomain] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [payments, setPayments] = useState<Payments | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"save" | "switch" | "logo" | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
@@ -70,6 +95,7 @@ export default function OnlineStorePage() {
     setProfile(data.profile);
     setDomain(data.domain ?? "");
     setWhatsapp(data.whatsappNumber);
+    setPayments(data.payments);
   };
 
   const load = useCallback(async () => {
@@ -433,6 +459,142 @@ export default function OnlineStorePage() {
           </CardContent>
         </Card>
 
+        {payments && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Payments</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="space-y-3">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={payments.mpesaEnabled}
+                    onChange={(e) =>
+                      setPayments({
+                        ...payments,
+                        mpesaEnabled: e.target.checked,
+                      })
+                    }
+                    className="rounded border-[hsl(var(--border))]"
+                  />
+                  Take M-Pesa
+                </label>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  {payments.promptsAvailable ? (
+                    "Shoppers get a payment prompt on their phone, paid straight to your Paybill/Till. Paid orders become sales automatically."
+                  ) : (
+                    <>
+                      Shoppers see the Paybill/Till below and pay themselves. To
+                      send them a payment prompt instead, add your M-Pesa
+                      (Daraja) keys in{" "}
+                      <Link
+                        href="/settings"
+                        className="text-[hsl(var(--primary))] hover:underline"
+                      >
+                        Settings → Integrations
+                      </Link>
+                      .
+                    </>
+                  )}
+                </p>
+                {payments.mpesaEnabled && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(
+                      [
+                        ["paybillNumber", "Paybill or Till number"],
+                        ["accountNumber", "Account number (Paybill only)"],
+                        ["businessName", "Name shoppers will see"],
+                        [
+                          "businessPhone",
+                          "M-Pesa phone (Send Money, optional)",
+                        ],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <Field key={k} label={label}>
+                        <Input
+                          value={payments.mpesa[k]}
+                          onChange={(e) =>
+                            setPayments({
+                              ...payments,
+                              mpesa: { ...payments.mpesa, [k]: e.target.value },
+                            })
+                          }
+                        />
+                      </Field>
+                    ))}
+                    <div className="sm:col-span-2">
+                      <Field label="Instructions for shoppers (optional)">
+                        <Input
+                          value={payments.mpesa.instructions}
+                          placeholder="e.g. Use your order number as the account"
+                          onChange={(e) =>
+                            setPayments({
+                              ...payments,
+                              mpesa: {
+                                ...payments.mpesa,
+                                instructions: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={payments.bankEnabled}
+                    onChange={(e) =>
+                      setPayments({
+                        ...payments,
+                        bankEnabled: e.target.checked,
+                      })
+                    }
+                    className="rounded border-[hsl(var(--border))]"
+                  />
+                  Take bank transfers
+                </label>
+                {payments.bankEnabled && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(
+                      [
+                        ["bankName", "Bank"],
+                        ["accountNumber", "Account number"],
+                        ["accountHolder", "Account name"],
+                        ["bankCode", "Branch / bank code (optional)"],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <Field key={k} label={label}>
+                        <Input
+                          value={payments.bank[k]}
+                          onChange={(e) =>
+                            setPayments({
+                              ...payments,
+                              bank: { ...payments.bank, [k]: e.target.value },
+                            })
+                          }
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {!payments.mpesaEnabled && !payments.bankEnabled && (
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  With no payment method on, shoppers send their order to you by
+                  WhatsApp or email and pay as you agree.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Social links (optional)</CardTitle>
@@ -481,6 +643,7 @@ export default function OnlineStorePage() {
                   profile,
                   domain: domain.trim() || null,
                   whatsappNumber: whatsapp,
+                  payments,
                 },
                 "save",
                 "Saved. Your website shows it within 5 minutes.",

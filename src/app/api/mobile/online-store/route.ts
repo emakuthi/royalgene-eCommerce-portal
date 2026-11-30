@@ -36,6 +36,7 @@ export async function PUT(request: NextRequest) {
     if (body.domain === null || typeof body.domain === 'string') patch.domain = body.domain as string | null;
     if (body.profile !== undefined) patch.profile = body.profile;
     if (typeof body.whatsappNumber === 'string') patch.whatsappNumber = body.whatsappNumber;
+    if (body.payments !== undefined) patch.payments = body.payments;
     const data = await updateOnlineStore(auth.organizationId as string, patch);
     return jsonResponse({ success: true, data });
   } catch (error) {
