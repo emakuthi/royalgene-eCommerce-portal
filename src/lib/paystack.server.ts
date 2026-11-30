@@ -209,6 +209,7 @@ export interface PaystackListedSubscription {
   subscription_code: string;
   email_token: string;
   status: string; // 'active' | 'non-renewing' | 'attention' | 'completed' | 'cancelled'
+  plan?: { plan_code?: string } | null;
 }
 
 /** A customer's subscriptions — used to stop auto-renew when we never got the subscription code. */

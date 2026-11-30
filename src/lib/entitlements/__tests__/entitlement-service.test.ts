@@ -48,6 +48,7 @@ function baseTables(): MockTables {
     SalesEntry: [],
     TenantFileUpload: [],
     OrgEntitlementOverride: [],
+    StoreAddon: [],
   };
 }
 
@@ -83,6 +84,36 @@ describe('entitlement-service', () => {
     // A lapsed workspace loses it either way.
     mockTables.OrgEntitlementOverride.push({ organizationId: ORG_TRIAL_LAPSED, code: 'ONLINE_STORE', enabled: true, limitValue: null });
     expect(await hasFeature(ORG_TRIAL_LAPSED, 'ONLINE_STORE' as never)).toBe(false);
+  });
+
+  it('the online store add-on runs it during its free trial and a paid period (plus grace), and not after', async () => {
+    const { hasFeature, getOnlineStoreAccess } = await import('../entitlement-service.server');
+    const day = 24 * 60 * 60 * 1000;
+    const at = (days: number) => new Date(Date.now() + days * day).toISOString();
+    expect(await getOnlineStoreAccess(ORG_STARTER)).toBe('none');
+
+    mockTables.StoreAddon.push({ organizationId: ORG_STARTER, trialEnd: at(5), paidThrough: null });
+    expect(await getOnlineStoreAccess(ORG_STARTER)).toBe('addon');
+    expect(await hasFeature(ORG_STARTER, 'ONLINE_STORE' as never)).toBe(true);
+
+    mockTables.StoreAddon[0] = { organizationId: ORG_STARTER, trialEnd: at(-20), paidThrough: at(-1) };
+    expect(await getOnlineStoreAccess(ORG_STARTER)).toBe('addon'); // within the 3 days' grace
+
+    mockTables.StoreAddon[0] = { organizationId: ORG_STARTER, trialEnd: at(-20), paidThrough: at(-4) };
+    expect(await getOnlineStoreAccess(ORG_STARTER)).toBe('none');
+    expect(await hasFeature(ORG_STARTER, 'ONLINE_STORE' as never)).toBe(false);
+  });
+
+  it('exempt, included, switched off and lapsed workspaces are told apart', async () => {
+    const { getOnlineStoreAccess } = await import('../entitlement-service.server');
+    expect(await getOnlineStoreAccess(ORG_LEGACY)).toBe('exempt');
+    mockTables.PlanEntitlement.push({ planId: PLAN_ENTERPRISE, code: 'ONLINE_STORE', enabled: true, limitValue: null });
+    expect(await getOnlineStoreAccess(ORG_ENTERPRISE)).toBe('included');
+    mockTables.OrgEntitlementOverride.push({ organizationId: ORG_ENTERPRISE, code: 'ONLINE_STORE', enabled: false, limitValue: null });
+    expect(await getOnlineStoreAccess(ORG_ENTERPRISE)).toBe('switched_off');
+    mockTables.OrgEntitlementOverride.push({ organizationId: ORG_STARTER, code: 'ONLINE_STORE', enabled: true, limitValue: null });
+    expect(await getOnlineStoreAccess(ORG_STARTER)).toBe('exempt');
+    expect(await getOnlineStoreAccess(ORG_TRIAL_LAPSED)).toBe('restricted');
   });
 
   it('legacy tier bypasses every check', async () => {

@@ -14,12 +14,16 @@ function isSameIdentity(a: Record<string, unknown>, b: Record<string, unknown>):
   if ('organizationId' in b && 'code' in b) {
     return a.organizationId === b.organizationId && a.code === b.code;
   }
+  if ('organizationId' in b && !('id' in b)) {
+    // Tables keyed by the workspace alone (StoreAddon).
+    return a.organizationId === b.organizationId;
+  }
   return false;
 }
 
 /**
  * A minimal stand-in for supabaseAdmin's chainable query builder. Supports
- * select/eq/gte/in/order/limit filters, insert/update/upsert/delete writes
+ * select/eq/gt/gte/lt/in/is/not/order/limit filters, insert/update/upsert/delete writes
  * (persisted back into the shared `tables` object so a later .from() call in
  * the same test sees the effect), and both terminal-method
  * (.maybeSingle()/.single()) and direct-await (.then()) resolution styles,
@@ -77,6 +81,19 @@ export function createSupabaseMock(tables: MockTables) {
       }),
       gte: vi.fn((col: string, val: unknown) => {
         rows = rows.filter((r) => (r[col] as string) >= (val as string));
+        return builder;
+      }),
+      gt: vi.fn((col: string, val: unknown) => {
+        rows = rows.filter((r) => r[col] != null && (r[col] as string) > (val as string));
+        return builder;
+      }),
+      lt: vi.fn((col: string, val: unknown) => {
+        rows = rows.filter((r) => r[col] != null && (r[col] as string) < (val as string));
+        return builder;
+      }),
+      // Only the negated "is" this codebase uses: .not(col, 'is', null).
+      not: vi.fn((col: string, _op: 'is', val: null) => {
+        rows = rows.filter((r) => (r[col] ?? null) !== val);
         return builder;
       }),
       in: vi.fn((col: string, vals: unknown[]) => {

@@ -1,6 +1,7 @@
 import 'server-only';
 import { supabaseAdmin } from '../supabase-client';
 import { getStorageUsageGB } from '../storage-usage.server';
+import { isAddonActive, readStoreAddon } from '../store-addon.server';
 import type { Organization, PlatformPlan, TenantSubscription } from '../types';
 import {
   FeatureCode,
@@ -77,7 +78,43 @@ export async function getActiveSubscription(organizationId: string): Promise<Ent
 /** Features a super admin can switch on or off for one workspace, whatever its plan. */
 export const FEATURE_OVERRIDE_CODES = [FeatureCode.ONLINE_STORE] as const;
 
+/**
+ * Why a workspace may (or may not) run its website:
+ * - `exempt`: legacy, or a super admin's "Free (exempt)" switch;
+ * - `switched_off`: a super admin's "Off" switch;
+ * - `restricted`: the plan has lapsed, so nothing premium runs;
+ * - `included`: the plan includes it (Enterprise);
+ * - `addon`: the add-on's free trial or a paid period is running;
+ * - `none`: nothing pays for it.
+ */
+export type OnlineStoreAccess = 'exempt' | 'switched_off' | 'restricted' | 'included' | 'addon' | 'none';
+
+export async function getOnlineStoreAccess(organizationId: string): Promise<OnlineStoreAccess> {
+  const ctx = await getActiveSubscription(organizationId);
+  if (!ctx) return 'none';
+  if (ctx.isLegacyUnlimited) return 'exempt';
+  const [{ data: override }, addon] = await Promise.all([
+    supabaseAdmin.from('OrgEntitlementOverride').select('enabled').eq('organizationId', organizationId).eq('code', FeatureCode.ONLINE_STORE).maybeSingle(),
+    readStoreAddon(organizationId),
+  ]);
+  if (ctx.isRestricted) return 'restricted';
+  if (override) return (override as { enabled: boolean }).enabled ? 'exempt' : 'switched_off';
+  if (ctx.plan) {
+    const { data } = await supabaseAdmin
+      .from('PlanEntitlement')
+      .select('enabled')
+      .eq('planId', ctx.plan.id)
+      .eq('code', FeatureCode.ONLINE_STORE)
+      .maybeSingle();
+    if (data?.enabled) return 'included';
+  }
+  return isAddonActive(addon) ? 'addon' : 'none';
+}
+
 export async function hasFeature(organizationId: string, feature: FeatureCodeValue): Promise<boolean> {
+  if (feature === FeatureCode.ONLINE_STORE) {
+    return ['exempt', 'included', 'addon'].includes(await getOnlineStoreAccess(organizationId));
+  }
   const ctx = await getActiveSubscription(organizationId);
   if (!ctx) return false;
   if (ctx.isLegacyUnlimited) return true;
