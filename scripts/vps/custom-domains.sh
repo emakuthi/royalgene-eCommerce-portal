@@ -9,6 +9,12 @@
 # Sites and certificates of domains no workspace uses any more are removed.
 # The portal shows customers their DNS records and checks them (src/lib/domains.server.ts).
 #
+# Online stores' own domains (Organization.storeDomain, for workspaces whose
+# store is on) get the same treatment, proxied to the storefront instead: the
+# domain and, once it also reaches this server, its www. name. Their sites are
+# store-<domain>.conf. Stores at <slug>.store.royalgenegroup.co.ke are served by
+# the static site in storefront-stores.nginx with a wildcard certificate.
+#
 # Install (as root on the VPS):
 #   install -m 755 custom-domains.sh /usr/local/bin/royaltrack-custom-domains
 #   install -m 644 royaltrack-custom-domains.service royaltrack-custom-domains.timer /etc/systemd/system/
@@ -16,6 +22,7 @@
 set -euo pipefail
 
 PORTAL_UPSTREAM=${PORTAL_UPSTREAM:-http://127.0.0.1:3102}
+STOREFRONT_UPSTREAM=${STOREFRONT_UPSTREAM:-http://127.0.0.1:3101}
 DB_CONTAINER=${DB_CONTAINER:-supabase-db}
 WEBROOT=/var/www/royaltrack-acme
 SITES=/etc/nginx/royaltrack-custom-domains
@@ -55,18 +62,20 @@ EOF
   fi
 }
 
+# write_site <file name> <cert name> <upstream> <server names...>
 write_site() {
-  local d=$1
-  cat >"$SITES/$d.conf" <<EOF
+  local file=$1 cert=$2 upstream=$3
+  shift 3
+  cat >"$SITES/$file.conf" <<EOF
 server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
-    server_name $d;
-    ssl_certificate     /etc/letsencrypt/live/rt-$d/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/rt-$d/privkey.pem;
+    server_name $*;
+    ssl_certificate     /etc/letsencrypt/live/$cert/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/$cert/privkey.pem;
     client_max_body_size 100m;
     location / {
-        proxy_pass $PORTAL_UPSTREAM;
+        proxy_pass $upstream;
         proxy_http_version 1.1;
         proxy_read_timeout 120s;
         proxy_set_header Host \$host;
@@ -86,6 +95,15 @@ mark_verified() {
        WHERE \"customDomain\" = '$1' AND \"customDomainStatus\" IS DISTINCT FROM 'verified'" >/dev/null
 }
 
+# The domain reaches this server: nginx's check file answers on it over plain HTTP.
+reaches() {
+  [ "$(curl -s --max-time 10 "http://$1/.well-known/acme-challenge/$CHECK_FILE" || true)" = "$CHECK_BODY" ]
+}
+
+valid_host() {
+  [[ $1 =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]
+}
+
 # A site someone wrote by hand (not one of ours) already serves this domain.
 served_by_hand() {
   grep -rqsE "server_name[^;]*[[:space:]]$(printf '%s' "$1" | sed 's/\./\\./g')([[:space:]]|;)" /etc/nginx/sites-enabled/ --exclude="$(basename "$MAIN_SITE")"
@@ -99,7 +117,7 @@ reload=0
 
 for d in $domains; do
   # Only plain hostnames reach the shell and the nginx config.
-  [[ $d =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || { log "skip invalid $d"; continue; }
+  valid_host "$d" || { log "skip invalid $d"; continue; }
 
   if [ -f "$SITES/$d.conf" ] || served_by_hand "$d"; then
     mark_verified "$d"
@@ -109,11 +127,11 @@ for d in $domains; do
     continue
   fi
   # Ask Let's Encrypt only once the domain reaches this server.
-  [ "$(curl -s --max-time 10 "http://$d/.well-known/acme-challenge/$CHECK_FILE" || true)" = "$CHECK_BODY" ] || continue
+  reaches "$d" || continue
 
   if certbot certonly --webroot -w "$WEBROOT" -d "$d" --cert-name "rt-$d" --non-interactive --agree-tos \
        --keep-until-expiring --deploy-hook 'systemctl reload nginx' >>"$LOG" 2>&1; then
-    write_site "$d"
+    write_site "$d" "rt-$d" "$PORTAL_UPSTREAM" "$d"
     if nginx -t >>"$LOG" 2>&1; then
       reload=1
       mark_verified "$d"
@@ -129,10 +147,58 @@ for d in $domains; do
   fi
 done
 
+# Online stores' own domains, proxied to the storefront.
+store_domains=$(sql 'SELECT "storeDomain" FROM "Organization" WHERE "storeDomain" IS NOT NULL AND "storeEnabled" AND "deletedAt" IS NULL')
+
+for d in $store_domains; do
+  valid_host "$d" || { log "skip invalid store domain $d"; continue; }
+  served_by_hand "$d" && continue
+  if [ -f "$STATE/store-$d.failed" ] && [ $(( $(date +%s) - $(stat -c %Y "$STATE/store-$d.failed") )) -lt $RETRY_AFTER ]; then
+    continue
+  fi
+  # The names that reach us now: the domain, and its www. once that points here too.
+  hosts=""
+  reaches "$d" && hosts="$d"
+  reaches "www.$d" && hosts="$hosts www.$d"
+  hosts=${hosts# }
+  [ -n "$hosts" ] || continue
+  # Already serving exactly these names.
+  [ -f "$SITES/store-$d.conf" ] && [ "$(cat "$STATE/store-$d.hosts" 2>/dev/null)" = "$hosts" ] && continue
+
+  args=()
+  for h in $hosts; do args+=(-d "$h"); done
+  if certbot certonly --webroot -w "$WEBROOT" "${args[@]}" --cert-name "rt-store-$d" --non-interactive --agree-tos \
+       --expand --keep-until-expiring --deploy-hook 'systemctl reload nginx' >>"$LOG" 2>&1; then
+    write_site "store-$d" "rt-store-$d" "$STOREFRONT_UPSTREAM" $hosts
+    if nginx -t >>"$LOG" 2>&1; then
+      reload=1
+      printf '%s' "$hosts" >"$STATE/store-$d.hosts"
+      rm -f "$STATE/store-$d.failed"
+      log "store live $hosts"
+    else
+      rm -f "$SITES/store-$d.conf"
+      log "nginx rejected the store site for $d"
+    fi
+  else
+    touch "$STATE/store-$d.failed"
+    log "store certificate failed for $d (retry in ${RETRY_AFTER}s)"
+  fi
+done
+
 # Remove what no workspace uses any more.
 for conf in "$SITES"/*.conf; do
   [ -e "$conf" ] || continue
   d=$(basename "$conf" .conf)
+  if [[ $d == store-* ]]; then
+    sd=${d#store-}
+    if ! grep -qxF "$sd" <<<"$store_domains"; then
+      rm -f "$conf" "$STATE/$d.hosts"
+      certbot delete --cert-name "rt-$d" --non-interactive >>"$LOG" 2>&1 || true
+      reload=1
+      log "removed store $sd"
+    fi
+    continue
+  fi
   if ! grep -qxF "$d" <<<"$domains"; then
     rm -f "$conf"
     certbot delete --cert-name "rt-$d" --non-interactive >>"$LOG" 2>&1 || true

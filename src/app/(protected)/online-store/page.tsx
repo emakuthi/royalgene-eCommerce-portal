@@ -18,6 +18,7 @@ interface OnlineStore {
   enabled: boolean;
   storeAddress: string;
   domain: string | null;
+  domainSetup: { aRecord: string; wwwCname: string; connected: boolean } | null;
   profile: StoreProfile;
   profileProblems: string[];
   whatsappNumber: string;
@@ -277,7 +278,7 @@ export default function OnlineStorePage() {
             </Field>
             <Field
               label="Your own domain (optional)"
-              hint="e.g. myshop.co.ke. After saving, contact us to point the domain at your store."
+              hint="e.g. myshop.co.ke. Save, then add the DNS records shown below where you bought the domain."
             >
               <Input
                 value={domain}
@@ -285,6 +286,50 @@ export default function OnlineStorePage() {
                 onChange={(e) => setDomain(e.target.value)}
               />
             </Field>
+            {store.domainSetup && (
+              <div className="rounded-md border border-gray-200 dark:border-gray-800 p-3 text-sm space-y-2">
+                <p className="font-medium">
+                  {store.domain}:{" "}
+                  {store.domainSetup.connected ? (
+                    <span className="text-emerald-600">
+                      connected. The secure (https) version is ready within a
+                      few minutes.
+                    </span>
+                  ) : (
+                    <span className="text-amber-600">waiting for DNS</span>
+                  )}
+                </p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Where you bought the domain, add these records (changes can
+                  take up to a few hours to spread):
+                </p>
+                <table className="text-xs w-full">
+                  <thead className="text-gray-500 dark:text-gray-400 text-left">
+                    <tr>
+                      <th className="pr-3 font-normal">Type</th>
+                      <th className="pr-3 font-normal">Name</th>
+                      <th className="font-normal">Value</th>
+                    </tr>
+                  </thead>
+                  <tbody className="font-mono">
+                    <tr>
+                      <td className="pr-3">A</td>
+                      <td className="pr-3">@</td>
+                      <td>{store.domainSetup.aRecord}</td>
+                    </tr>
+                    <tr>
+                      <td className="pr-3">CNAME</td>
+                      <td className="pr-3">www</td>
+                      <td>{store.domainSetup.wwwCname}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  If the domain uses Cloudflare, set these records to &quot;DNS
+                  only&quot;.
+                </p>
+              </div>
+            )}
             {store.onlineOrdersShopId === null && (
               <p className="text-sm text-gray-600 dark:text-gray-300">
                 Choose which shop&apos;s stock your website sells on{" "}
