@@ -28,10 +28,12 @@ export interface MpesaPayment {
   resultDesc: string | null;
   mpesaReceipt: string | null;
   checkoutRequestId: string | null;
+  /** The website order this pays, for prompts sent from the storefront's checkout. */
+  orderId: string | null;
   createdAt: string;
 }
 
-const SELECT = 'id, organizationId, shopId, phone, amount, status, resultCode, resultDesc, mpesaReceipt, checkoutRequestId, createdAt';
+const SELECT = 'id, organizationId, shopId, phone, amount, status, resultCode, resultDesc, mpesaReceipt, checkoutRequestId, orderId, createdAt';
 /** Ask Safaricom directly once a prompt has had this long without a callback. */
 const QUERY_AFTER_MS = 20_000;
 /** A prompt on the phone times out after about a minute; past this, give up waiting. */
@@ -62,6 +64,8 @@ export async function startStkPayment(input: {
   phone: string;
   amount: number;
   description?: string;
+  /** A website order: marked paid when the payment succeeds. */
+  orderId?: string | null;
 }): Promise<StartResult> {
   const phone = normalizeKenyanPhone(input.phone);
   if (!phone) return { ok: false, status: 400, code: 'INVALID_PHONE', error: 'Enter a Safaricom number like 0712 345 678.' };
@@ -76,7 +80,7 @@ export async function startStkPayment(input: {
 
   const { data: row, error } = await supabaseAdmin
     .from('MpesaPayment')
-    .insert([{ organizationId: input.organizationId, shopId: input.shopId, requestedBy: input.requestedBy, phone, amount, callbackToken }])
+    .insert([{ organizationId: input.organizationId, shopId: input.shopId, requestedBy: input.requestedBy, phone, amount, callbackToken, orderId: input.orderId ?? null }])
     .select(SELECT)
     .single();
   if (error || !row) throw new Error(error?.message || 'Could not record the M-Pesa payment');
@@ -181,7 +185,33 @@ async function settle(id: string, outcome: Outcome): Promise<MpesaPayment | null
     .eq('id', id)
     .select(SELECT)
     .maybeSingle();
-  return data as MpesaPayment | null;
+  const payment = data as MpesaPayment | null;
+  if (payment?.status === 'success' && payment.orderId) await markOrderPaid(payment);
+  return payment;
+}
+
+/**
+ * A website order paid by prompt: mark it paid, then record its sale in the
+ * online shop right away (the cron would otherwise pick it up within minutes).
+ * Never fails the settlement: the payment row is the record of the money.
+ */
+async function markOrderPaid(payment: MpesaPayment): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin
+      .from('Order')
+      .update({
+        paymentStatus: 'completed',
+        ...(payment.mpesaReceipt ? { paymentReference: payment.mpesaReceipt } : {}),
+        updatedAt: new Date().toISOString(),
+      })
+      .eq('id', payment.orderId as string)
+      .eq('organizationId', payment.organizationId);
+    if (error) throw new Error(error.message);
+    const { syncOnlineOrderSales } = await import('./online-orders.server');
+    await syncOnlineOrderSales(payment.organizationId);
+  } catch (err) {
+    logger.error('[mpesa] could not mark the website order paid', { paymentId: payment.id, orderId: payment.orderId, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /** Safaricom's own answer for a prompt; null while it's still waiting on the customer. */

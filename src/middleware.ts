@@ -52,6 +52,8 @@ const TENANT_OPTIONAL_PATHS = [
   // app calls the GET on the shared root host, same as auth.
   '/api/mobile/app/latest-version',
   '/api/internal/app-releases',
+  // The storefront's server asking for an M-Pesa prompt; it names the workspace and is guarded by STOREFRONT_SERVICE_SECRET.
+  '/api/internal/storefront-mpesa',
   '/download',
 ];
 

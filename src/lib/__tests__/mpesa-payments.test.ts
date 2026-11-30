@@ -26,6 +26,8 @@ vi.mock('../mpesa', () => ({ getMpesaClientForOrganization }));
 vi.mock('../integrations/tenant-integration-config.server', () => ({ getMpesaConfigSummary: vi.fn() }));
 vi.mock('../tenant', () => ({ ROOT_DOMAIN: 'royaltrack.test' }));
 vi.mock('../logger', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+const { syncOnlineOrderSales } = vi.hoisted(() => ({ syncOnlineOrderSales: vi.fn(async () => ({ recorded: 1, reversed: 0 })) }));
+vi.mock('../online-orders.server', () => ({ syncOnlineOrderSales }));
 
 import { handleStkCallback, normalizeKenyanPhone, startStkPayment } from '../mpesa-payments.server';
 
@@ -67,6 +69,20 @@ describe('handleStkCallback', () => {
     state.row = { ...state.row, status: 'pending' };
     await handleStkCallback('tok', callback(1));
     expect(state.updates.at(-1)).toMatchObject({ status: 'failed', resultCode: 1 });
+  });
+
+  it('a paid prompt for a website order marks the order paid and records its sale', async () => {
+    state.row = { ...state.row, organizationId: 'org-1', orderId: 'order-1' };
+    await handleStkCallback('tok', callback(0, [{ Name: 'Amount', Value: 450 }, { Name: 'MpesaReceiptNumber', Value: 'TJK7ABC123' }]));
+    expect(state.updates).toContainEqual(expect.objectContaining({ paymentStatus: 'completed', paymentReference: 'TJK7ABC123' }));
+    expect(syncOnlineOrderSales).toHaveBeenCalledWith('org-1');
+  });
+
+  it('a failed prompt leaves the website order unpaid', async () => {
+    state.row = { ...state.row, organizationId: 'org-1', orderId: 'order-1' };
+    await handleStkCallback('tok', callback(1032));
+    expect(state.updates.some((u) => 'paymentStatus' in u)).toBe(false);
+    expect(syncOnlineOrderSales).not.toHaveBeenCalled();
   });
 
   it('refuses a payment for less than was asked', async () => {

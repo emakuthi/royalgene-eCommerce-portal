@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase-client';
 import { FeatureCode, hasFeature } from '@/lib/entitlements/entitlement-service.server';
 import { starterProfile, validateStoreProfile, withDefaults, type StoreProfile } from '@/lib/online-store-profile';
+import { isMpesaEnabled } from '@/lib/mpesa-payments.server';
 
 /**
  * A workspace's online store: the website the storefront (royalgene-eCommerce)
@@ -14,6 +15,40 @@ export const STORE_ROOT_DOMAIN = (process.env.STORE_ROOT_DOMAIN || 'store.royalg
 
 const PROFILE_KEY = 'store_profile';
 const WHATSAPP_KEY = 'whatsapp_number';
+const METHODS_KEY = 'payment_methods';
+const DETAILS_KEY = 'payment_details';
+
+/**
+ * How shoppers pay, in the shapes the storefront's checkout and order pages
+ * read (Settings payment_methods / payment_details):
+ * - M-Pesa: with the workspace's Daraja keys (Settings → Integrations) the
+ *   checkout sends a prompt to the shopper's phone; without them, or if the
+ *   prompt fails, the order page shows these Paybill/Till details.
+ * - Bank / card: the order page shows the bank details and asks the shopper to get in touch.
+ * - Neither: shoppers send the order by WhatsApp or email and pay as agreed.
+ */
+export interface StorePayments {
+  mpesaEnabled: boolean;
+  mpesa: { instructions: string; businessName: string; businessPhone: string; paybillNumber: string; accountNumber: string; additionalInfo: string };
+  bankEnabled: boolean;
+  bank: { instructions: string; bankName: string; accountNumber: string; accountHolder: string; bankCode: string; swiftCode: string; additionalInfo: string };
+  /** The workspace's Daraja keys are saved and active, so the checkout can prompt the shopper's phone. */
+  promptsAvailable: boolean;
+}
+
+const EMPTY_MPESA: StorePayments['mpesa'] = { instructions: '', businessName: '', businessPhone: '', paybillNumber: '', accountNumber: '', additionalInfo: '' };
+const EMPTY_BANK: StorePayments['bank'] = { instructions: '', bankName: '', accountNumber: '', accountHolder: '', bankCode: '', swiftCode: '', additionalInfo: '' };
+
+/** Keeps only the known string fields, trimmed and capped. */
+function pickStrings<T extends Record<string, string>>(shape: T, input: unknown): T {
+  const src = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const out = { ...shape };
+  for (const k of Object.keys(shape) as (keyof T)[]) {
+    const v = src[k as string];
+    if (typeof v === 'string') out[k] = v.trim().slice(0, 300) as T[keyof T];
+  }
+  return out;
+}
 
 export interface OnlineStore {
   /** Whether the workspace's plan (or a platform override) includes the online store. */
@@ -28,6 +63,7 @@ export interface OnlineStore {
   profileProblems: string[];
   whatsappNumber: string;
   onlineOrdersShopId: string | null;
+  payments: StorePayments;
 }
 
 interface OrgRow {
@@ -87,13 +123,18 @@ function effectiveProfile(org: OrgRow, saved: string | undefined): StoreProfile 
 }
 
 export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
-  const [org, allowed, profileRow, whatsappRow] = await Promise.all([
+  const [org, allowed, profileRow, whatsappRow, methodsRow, detailsRow, promptsAvailable] = await Promise.all([
     readOrg(orgId),
     hasFeature(orgId, FeatureCode.ONLINE_STORE),
     readSetting(orgId, PROFILE_KEY),
     readSetting(orgId, WHATSAPP_KEY),
+    readSetting(orgId, METHODS_KEY),
+    readSetting(orgId, DETAILS_KEY),
+    isMpesaEnabled(orgId).catch(() => false),
   ]);
   const profile = effectiveProfile(org, profileRow?.value);
+  const methods = (parseJson(methodsRow?.value) ?? {}) as { mpesa?: { enabled?: boolean }; card?: { enabled?: boolean } };
+  const details = (parseJson(detailsRow?.value) ?? {}) as { mpesa?: unknown; card?: unknown };
   return {
     allowed,
     enabled: Boolean(org.storeEnabled),
@@ -103,7 +144,40 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
     profileProblems: validateStoreProfile(profile).errors,
     whatsappNumber: whatsappRow?.value ?? '',
     onlineOrdersShopId: org.onlineOrdersShopId,
+    payments: {
+      mpesaEnabled: Boolean(methods.mpesa?.enabled),
+      mpesa: pickStrings(EMPTY_MPESA, details.mpesa),
+      bankEnabled: Boolean(methods.card?.enabled),
+      bank: pickStrings(EMPTY_BANK, details.card),
+      promptsAvailable,
+    },
   };
+}
+
+/** Saves how shoppers pay, keeping anything else stored in those settings (titles, descriptions). */
+async function writePayments(orgId: string, input: unknown): Promise<void> {
+  const src = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const mpesa = pickStrings(EMPTY_MPESA, src.mpesa);
+  const bank = pickStrings(EMPTY_BANK, src.bank);
+  const mpesaEnabled = src.mpesaEnabled === true;
+  const bankEnabled = src.bankEnabled === true;
+  if (mpesaEnabled && !mpesa.paybillNumber && !mpesa.businessPhone && !(await isMpesaEnabled(orgId).catch(() => false))) {
+    throw new OnlineStoreError('Add your Paybill or Till number (or M-Pesa keys in Settings → Integrations) to take M-Pesa.');
+  }
+  if (bankEnabled && (!bank.bankName || !bank.accountNumber)) {
+    throw new OnlineStoreError('Add the bank name and account number to take bank payments.');
+  }
+  const [methodsRow, detailsRow] = await Promise.all([readSetting(orgId, METHODS_KEY), readSetting(orgId, DETAILS_KEY)]);
+  const methods = (parseJson(methodsRow?.value) ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const details = (parseJson(detailsRow?.value) ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const nextMethods = {
+    ...methods,
+    mpesa: { title: 'M-Pesa', description: 'Pay with M-Pesa', ...methods.mpesa, enabled: mpesaEnabled },
+    card: { title: 'Bank transfer', description: 'Pay by bank transfer', ...methods.card, enabled: bankEnabled },
+  };
+  const nextDetails = { ...details, mpesa: { ...details.mpesa, ...mpesa }, card: { ...details.card, ...bank } };
+  await writeSetting(orgId, METHODS_KEY, JSON.stringify(nextMethods));
+  await writeSetting(orgId, DETAILS_KEY, JSON.stringify(nextDetails));
 }
 
 const HOSTNAME = /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -145,6 +219,7 @@ export interface OnlineStorePatch {
   domain?: string | null;
   profile?: unknown;
   whatsappNumber?: string;
+  payments?: unknown;
 }
 
 /** Apply an owner's changes. Throws OnlineStoreError for anything they need to fix. */
@@ -178,6 +253,7 @@ export async function updateOnlineStore(orgId: string, patch: OnlineStorePatch):
     orgChanges.storeEnabled = patch.enabled;
   }
 
+  if (patch.payments !== undefined) await writePayments(orgId, patch.payments);
   if (patch.profile !== undefined) await writeSetting(orgId, PROFILE_KEY, JSON.stringify(profile));
   if (patch.whatsappNumber !== undefined) await writeSetting(orgId, WHATSAPP_KEY, patch.whatsappNumber.trim());
   if (Object.keys(orgChanges).length) {
