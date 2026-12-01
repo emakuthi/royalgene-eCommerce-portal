@@ -20,7 +20,7 @@ export interface StoreProfile {
     /** Name used in sentences, policies and page titles */
     name: string;
     email: string;
-    /** Display format, e.g. "+254 726 532 387" */
+    /** Display format, e.g. "+254 7XX XXX XXX" */
     phone: string;
     /** City/area shown publicly, e.g. "Nairobi, Kenya" */
     location: string;
@@ -86,7 +86,7 @@ export const DEFAULT_STORE_PROFILE: StoreProfile = {
   business: {
     name: 'Royal Gene Collection',
     email: 'royalgenecollections@gmail.com',
-    phone: '+254 726 532 387',
+    phone: '',
     location: 'Nairobi, Kenya',
     address: '',
     hours: 'Mon – Sat: 9 AM – 6 PM\nSunday: 10 AM – 4 PM',
@@ -178,7 +178,7 @@ export function validateStoreProfile(input: unknown): { profile: StoreProfile; e
   if (!EMAIL.test(email)) errors.push('Enter a valid email address.');
 
   const phone = text(business.phone, 20);
-  if (!PHONE.test(phone)) errors.push('Enter a valid phone number, e.g. +254 726 532 387.');
+  if (!PHONE.test(phone)) errors.push('Enter a valid phone number, e.g. +254 7XX XXX XXX.');
 
   const location = text(business.location, 80);
   if (!location) errors.push('Location is required, e.g. Nairobi, Kenya.');

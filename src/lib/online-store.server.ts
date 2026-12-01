@@ -287,7 +287,7 @@ export async function updateOnlineStore(orgId: string, patch: OnlineStorePatch):
 
   if (patch.whatsappNumber !== undefined) {
     const n = patch.whatsappNumber.trim();
-    if (n && !PHONE.test(n)) throw new OnlineStoreError('Enter a valid WhatsApp number, e.g. +254 726 532 387');
+    if (n && !PHONE.test(n)) throw new OnlineStoreError('Enter a valid WhatsApp number, e.g. +254 7XX XXX XXX');
   }
 
   const orgChanges: Record<string, unknown> = {};
