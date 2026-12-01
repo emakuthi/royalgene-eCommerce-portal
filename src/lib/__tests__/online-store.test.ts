@@ -25,6 +25,7 @@ describe('store profile content (kept in step with the storefront)', () => {
     const { DEFAULT_STORE_PROFILE, mergeProfile, validateStoreProfile } = await import('@/lib/online-store-profile');
     const saved = {
       ...DEFAULT_STORE_PROFILE,
+      business: { ...DEFAULT_STORE_PROFILE.business, phone: '+254 700 000 000' },
       content: { ...DEFAULT_STORE_PROFILE.content, description: 'Fresh fruit daily.', returnDays: 3 },
       marketing: { googleAdsConversion: 'AW-123456789/AbCdEf', googleVerification: '' },
     };
