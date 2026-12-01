@@ -48,6 +48,7 @@ describe('enforce.server', () => {
   it('limitReachedMessage names the plan and the resource', async () => {
     const { limitReachedMessage } = await import('../enforce.server');
     expect(limitReachedMessage('BRANCH', 2, 'Starter')).toBe('Your Starter plan includes 2 shops. Upgrade your plan to add more.');
+    expect(limitReachedMessage('BRANCH', 1, 'Starter')).toBe('Your Starter plan includes 1 shop. Rename your shop to use your own name, or upgrade your plan to add more.');
     expect(limitReachedMessage('USER', 1, null)).toBe('Your plan includes 1 team member. Upgrade your plan to add more.');
     expect(limitReachedMessage('BRANCH', 0, 'Starter')).toBe("Your workspace doesn't have an active plan. Subscribe to add shops.");
   });

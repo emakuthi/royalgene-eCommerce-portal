@@ -25,6 +25,8 @@ export function limitReachedMessage(resource: ResourceTypeValue, limit: number |
   const [one, many] = RESOURCE_NOUNS[resource] ?? ['item', 'items'];
   if (!limit) return `Your workspace doesn't have an active plan. Subscribe to add ${many}.`;
   const plan = planName ? `Your ${planName} plan` : 'Your plan';
+  // A one-shop owner adding a shop usually wants their own shop name: the first shop can be renamed.
+  if (resource === 'BRANCH' && limit === 1) return `${plan} includes 1 shop. Rename your shop to use your own name, or upgrade your plan to add more.`;
   return `${plan} includes ${limit} ${limit === 1 ? one : many}. Upgrade your plan to add more.`;
 }
 
