@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import MpesaPayDialog from "@/components/billing/mpesa-pay-dialog";
 
 export interface StoreAddonInfo {
   access: "exempt" | "switched_off" | "restricted" | "included" | "addon" | "none";
@@ -16,6 +17,8 @@ export interface StoreAddonInfo {
   paidThrough: string | null;
   interval: "monthly" | "annually" | null;
   renewsByCard: boolean;
+  /** M-Pesa is a prompt from RoyalTrack's Paybill rather than Paystack's page. */
+  mpesaPrompt?: boolean;
   monthlyPrice: number;
   annualPrice: number;
   currency: string;
@@ -48,6 +51,16 @@ export default function StoreAddonPanel({
     addon.interval ?? "monthly",
   );
   const [busy, setBusy] = useState<string | null>(null);
+  const [mpesaOpen, setMpesaOpen] = useState(false);
+
+  // Once the prompt is paid the add-on has been extended; show the store as it now is.
+  const refreshStore = useCallback(async () => {
+    toast.success("Your online store is paid.");
+    const json = await fetch("/api/portal/online-store", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
+      .then((r) => r.json())
+      .catch(() => null);
+    if (json?.success) onStore(json.data);
+  }, [token, onStore]);
 
   const post = async (body: Record<string, unknown>, kind: string) => {
     setBusy(kind);
@@ -149,7 +162,11 @@ export default function StoreAddonPanel({
             size="sm"
             variant={addon.trialAvailable ? "outline" : "default"}
             disabled={busy !== null}
-            onClick={() => post({ action: "checkout", interval: period, method: "mpesa" }, "mpesa")}
+            onClick={() =>
+              addon.mpesaPrompt
+                ? setMpesaOpen(true)
+                : post({ action: "checkout", interval: period, method: "mpesa" }, "mpesa")
+            }
           >
             {busy === "mpesa" ? "Opening…" : "Pay with M-Pesa"}
           </Button>
@@ -172,6 +189,17 @@ export default function StoreAddonPanel({
         >
           {busy === "cancel" ? "Cancelling…" : "Stop renewing"}
         </Button>
+      )}
+      {mpesaOpen && (
+        <MpesaPayDialog
+          token={token}
+          purpose="addon"
+          interval={period}
+          title="Pay for your online store with M-Pesa"
+          amountLabel={period === "annually" ? `${price(addon.annualPrice)} for one year` : `${price(addon.monthlyPrice)} for one month`}
+          onClose={() => setMpesaOpen(false)}
+          onPaid={refreshStore}
+        />
       )}
       <p className="text-xs text-gray-500 dark:text-gray-400">
         Card payments renew by themselves; M-Pesa covers one period at a time. Paying early never loses days.

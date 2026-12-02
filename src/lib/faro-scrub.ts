@@ -2,7 +2,7 @@
 // fetch span attributes, error messages). Auth flows carry tokens in query strings and
 // fragments (verify-email, reset links, session-bridge #access_token=…).
 
-const SECRET_PATH_SEGMENTS: Array<[RegExp, string]> = [[/(\/webhooks\/mpesa\/)[^/?#\s"']+/g, '$1:token']];
+const SECRET_PATH_SEGMENTS: Array<[RegExp, string]> = [[/(\/webhooks\/(?:platform-)?mpesa\/)[^/?#\s"']+/g, '$1:token']];
 
 const SECRET_QUERY_PARAM =
   /([?&#](?:token|access_token|refresh_token|id_token|token_hash|code|email|phone|nonce|key|state|signature|password)=)[^&#\s"']+/gi;

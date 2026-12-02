@@ -11,6 +11,7 @@ describe('faro-scrub', () => {
     );
     expect(scrubString('/api/portal/sales?shopId=1&page=2')).toBe('/api/portal/sales');
     expect(scrubString('/api/webhooks/mpesa/s3cret')).toBe('/api/webhooks/mpesa/:token');
+    expect(scrubString('/api/webhooks/platform-mpesa/s3cret')).toBe('/api/webhooks/platform-mpesa/:token');
   });
 
   it('scrubs secrets inside free text without dropping the rest', () => {
