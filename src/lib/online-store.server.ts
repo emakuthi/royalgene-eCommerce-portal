@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase-client';
 import { getOnlineStoreAccess, type OnlineStoreAccess } from '@/lib/entitlements/entitlement-service.server';
 import { getAddonPrice, isAddonTrialing, readStoreAddon } from '@/lib/store-addon.server';
-import { isPlatformMpesaConfigured } from '@/lib/platform-mpesa.server';
+import { isPlatformMpesaFor } from '@/lib/platform-mpesa.server';
 import { mergeProfile, starterProfile, validateStoreProfile, withDefaults, type StoreProfile } from '@/lib/online-store-profile';
 import { isMpesaEnabled } from '@/lib/mpesa-payments.server';
 import { domainReachesServer, SERVER_IP } from '@/lib/domains.server';
@@ -183,7 +183,7 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
       paidThrough: addonRow?.paidThrough ?? null,
       interval: addonRow?.interval ?? null,
       renewsByCard: Boolean(addonRow?.paystackPlanCode),
-      mpesaPrompt: isPlatformMpesaConfigured(),
+      mpesaPrompt: isPlatformMpesaFor(orgId),
       monthlyPrice: (price?.monthlyPriceKobo ?? 0) / 100,
       annualPrice: (price?.annualPriceKobo ?? 0) / 100,
       currency: price?.currency ?? 'KES',

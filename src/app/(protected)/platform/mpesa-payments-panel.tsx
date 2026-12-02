@@ -33,7 +33,7 @@ const maskPhone = (p: string) => (p.length === 12 ? `0${p.slice(3, 5)}XX XXX ${p
  * Paybill, newest first. A paid one that isn't applied needs a look.
  */
 export function MpesaPaymentsPanel({ token }: { token: string | null | undefined }) {
-  const [data, setData] = useState<{ configured: boolean; payments: Payment[] } | null>(null);
+  const [data, setData] = useState<{ environment: 'sandbox' | 'production' | null; payments: Payment[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -50,9 +50,11 @@ export function MpesaPaymentsPanel({ token }: { token: string | null | undefined
   return (
     <div className="space-y-3">
       <p className="text-sm text-gray-600 dark:text-gray-300">
-        {data.configured
-          ? 'M-Pesa plan payments go to the RoyalTrack Paybill.'
-          : 'The Paybill keys (PLATFORM_MPESA_*) are not set on the server, so M-Pesa payments still go through Paystack.'}
+        {data.environment === 'production'
+          ? 'Live: M-Pesa plan payments go to the RoyalTrack Paybill.'
+          : data.environment === 'sandbox'
+            ? 'Sandbox test keys: only the workspaces in PLATFORM_MPESA_SANDBOX_ORGS get the prompt (no real money); everyone else still pays through Paystack.'
+            : 'The Paybill keys (PLATFORM_MPESA_*) are not set on the server, so M-Pesa payments still go through Paystack.'}
       </p>
       {data.payments.length === 0 ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">No M-Pesa payments yet.</p>

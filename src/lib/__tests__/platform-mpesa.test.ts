@@ -65,6 +65,7 @@ import {
   getPlatformMpesaPayment,
   handlePlatformMpesaCallback,
   isPlatformMpesaConfigured,
+  isPlatformMpesaFor,
   startPlatformMpesaPayment,
 } from '../platform-mpesa.server';
 
@@ -74,6 +75,7 @@ const ENV = {
   PLATFORM_MPESA_CONSUMER_SECRET: 'cs',
   PLATFORM_MPESA_SHORTCODE: '600000',
   PLATFORM_MPESA_PASSKEY: 'pk',
+  PLATFORM_MPESA_SANDBOX_ORGS: 'org-1, org-test',
 };
 
 const callback = (code: number, items: { Name: string; Value: unknown }[] = []) => ({
@@ -122,6 +124,21 @@ describe('configuration', () => {
     expect(isPlatformMpesaConfigured()).toBe(true);
     vi.stubEnv('PLATFORM_MPESA_PASSKEY', '');
     expect(isPlatformMpesaConfigured()).toBe(false);
+  });
+
+  it('with sandbox keys, only the listed test workspaces get the prompt', async () => {
+    expect(isPlatformMpesaFor('org-1')).toBe(true);
+    expect(isPlatformMpesaFor('org-test')).toBe(true);
+    expect(isPlatformMpesaFor('org-customer')).toBe(false);
+    await expect(startPlatformMpesaPayment({ organizationId: 'org-customer', requestedBy: 'u-9', purpose: 'plan', planId: 'plan-pro', interval: 'monthly', phone: '0712345678' }))
+      .rejects.toMatchObject({ code: 'MPESA_NOT_CONFIGURED' });
+    expect(client.initiateStkPush).not.toHaveBeenCalled();
+  });
+
+  it('with production keys, every workspace gets the prompt', () => {
+    vi.stubEnv('PLATFORM_MPESA_ENVIRONMENT', 'production');
+    vi.stubEnv('PLATFORM_MPESA_SANDBOX_ORGS', '');
+    expect(isPlatformMpesaFor('org-customer')).toBe(true);
   });
 
   it('refuses to send a prompt without the keys', async () => {

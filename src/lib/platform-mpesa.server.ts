@@ -73,6 +73,28 @@ export function isPlatformMpesaConfigured(): boolean {
   return platformMpesaConfig() !== null;
 }
 
+/** 'sandbox' or 'production' once configured, else null. */
+export function platformMpesaEnvironment(): 'sandbox' | 'production' | null {
+  return platformMpesaConfig()?.environment ?? null;
+}
+
+/** Workspace ids allowed to pay with sandbox keys (PLATFORM_MPESA_SANDBOX_ORGS, comma-separated). */
+function sandboxOrgIds(): Set<string> {
+  return new Set((process.env.PLATFORM_MPESA_SANDBOX_ORGS ?? '').split(',').map((id) => id.trim()).filter(Boolean));
+}
+
+/**
+ * Whether this workspace pays by prompt from the Paybill. With sandbox keys a
+ * test payment moves no money yet still extends the plan, so only the
+ * workspaces listed for testing get it; everyone else stays on Paystack.
+ */
+export function isPlatformMpesaFor(organizationId: string | null | undefined): boolean {
+  const config = platformMpesaConfig();
+  if (!config) return false;
+  if (config.environment === 'production') return true;
+  return Boolean(organizationId && sandboxOrgIds().has(organizationId));
+}
+
 function platformClient(callbackUrl = `https://${ROOT_DOMAIN}/api/webhooks/platform-mpesa/unused`): MpesaClient | null {
   const config = platformMpesaConfig();
   return config ? createMpesaClient({ ...config, callbackUrl }) : null;
@@ -95,7 +117,7 @@ export interface StartPlatformMpesaInput {
 
 /** Sends the prompt. Throws PlatformMpesaError for anything the payer can fix or should be told. */
 export async function startPlatformMpesaPayment(input: StartPlatformMpesaInput): Promise<PlatformMpesaPayment> {
-  if (!isPlatformMpesaConfigured()) throw new PlatformMpesaError('M-Pesa payments are not set up yet. Pay by card for now.', 503, 'MPESA_NOT_CONFIGURED');
+  if (!isPlatformMpesaFor(input.organizationId)) throw new PlatformMpesaError('M-Pesa payments are not set up yet. Pay by card for now.', 503, 'MPESA_NOT_CONFIGURED');
   const phone = normalizeKenyanPhone(input.phone);
   if (!phone) throw new PlatformMpesaError('Enter a Safaricom number like 0712 345 678.', 400, 'INVALID_PHONE');
 

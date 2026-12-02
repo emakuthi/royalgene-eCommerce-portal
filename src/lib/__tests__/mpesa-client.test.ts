@@ -11,16 +11,18 @@ const client = () => createMpesaClient({
 
 /** Sends one prompt against a stubbed Daraja and returns the STK request body. */
 async function stkBody(accountReference: string): Promise<Record<string, unknown>> {
-  const fetchMock = vi.fn(async (url: string) => (url.includes('/oauth/')
+  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => (String(url).includes('/oauth/')
     ? new Response(JSON.stringify({ access_token: 't', expires_in: 3599 }))
     : new Response(JSON.stringify({ ResponseCode: '0', CheckoutRequestID: 'ws_CO_1' }))));
   vi.stubGlobal('fetch', fetchMock);
   await client().initiateStkPush({ phoneNumber: '0712345678', amount: 10, accountReference, transactionDescription: 'RoyalTrack' });
   const stk = fetchMock.mock.calls.find(([url]) => String(url).includes('stkpush'));
-  return JSON.parse(String((stk?.[1] as RequestInit).body));
+  return JSON.parse(String(stk?.[1]?.body));
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('MpesaClient account reference', () => {
   it('keeps a reference that already fits M-Pesa (RoyalTrack plan payments)', async () => {
