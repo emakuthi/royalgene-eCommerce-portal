@@ -46,6 +46,7 @@ import { TenantUsersPanel } from './tenant-users-panel';
 import { TenantUsagePanel } from './tenant-usage-panel';
 import { WhatsappPanel } from './whatsapp-panel';
 import { AddonPricePanel } from './addon-price-panel';
+import { MpesaPaymentsPanel } from './mpesa-payments-panel';
 import type { DomainState } from '@/lib/domains';
 import type { Organization, PlatformPlan } from '@/lib/types';
 
@@ -787,6 +788,9 @@ function PlatformAdminConsole() {
         </Section>
         <Section title="Online store add-on" description="What workspaces pay for their website on top of their plan (Enterprise includes it). Exempt a workspace from its usage panel below.">
           <AddonPricePanel token={token} />
+        </Section>
+        <Section title="M-Pesa payments" description="Plans and online stores paid by M-Pesa prompt to the RoyalTrack Paybill, newest first.">
+          <MpesaPaymentsPanel token={token} />
         </Section>
 
         {/* Organizations */}

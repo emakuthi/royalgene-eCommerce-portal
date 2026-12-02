@@ -128,6 +128,8 @@ class MpesaClient {
   }
 
   private createAccountReference(orderNumber: string): string {
+    // A reference that already fits (alphanumeric, at most 12) is used as given.
+    if (/^[A-Za-z0-9]{1,12}$/.test(orderNumber)) return orderNumber;
     // M-Pesa AccountReference requirement: alphanumeric, max 12 characters
     // Extract digits from order number and prepend with "ORD" for alphanumeric format
     const onlyNumbers = orderNumber.replace(/[^0-9]/g, '');
@@ -332,6 +334,11 @@ export async function getMpesaClientForOrganization(organizationId: string, call
   // Shop-sale prompts report back to our own per-payment callback URL rather
   // than the one saved with the keys.
   return new MpesaClient(callbackUrl ? { ...config, callbackUrl } : config);
+}
+
+/** A client for keys that aren't a workspace's own: RoyalTrack's Paybill (platform-mpesa.server.ts). */
+export function createMpesaClient(config: MpesaConfig): MpesaClient {
+  return new MpesaClient(config);
 }
 
 export type { MpesaClient };

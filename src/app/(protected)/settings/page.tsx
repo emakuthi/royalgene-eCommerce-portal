@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -57,6 +57,7 @@ import { SubscriptionStatusBadge } from '@/components/entitlements/SubscriptionS
 import { UsageSummary } from '@/components/entitlements/UsageSummary';
 import { InvoicePreview } from '@/components/entitlements/InvoicePreview';
 import { PlanComparison } from '@/components/entitlements/PlanComparison';
+import MpesaPayDialog from '@/components/billing/mpesa-pay-dialog';
 import { FeatureGate } from '@/components/entitlements/FeatureGate';
 import { FeatureCode } from '@/lib/entitlements/feature-codes';
 import {
@@ -246,6 +247,7 @@ export default function PortalSettingsPage() {
   const [checkoutBusyId, setCheckoutBusyId] = useState<string | null>(null);
   const [subscriptionSnapshot, setSubscriptionSnapshot] = useState<SubscriptionSnapshot | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
+  const [mpesaPlan, setMpesaPlan] = useState<PublicPlan | null>(null);
 
   // Land directly on the Billing tab and confirm a Paystack checkout when
   // the browser returns via the callback URL (?tab=billing&reference=...).
@@ -288,6 +290,11 @@ export default function PortalSettingsPage() {
   const isBillingAdmin = user?.role === 'admin' || user?.role === 'super_admin';
 
   const handleUpgrade = async (plan: PublicPlan) => {
+    // With RoyalTrack's Paybill set up, M-Pesa is a prompt to the admin's phone, not Paystack's page.
+    if (paymentMethod === 'mpesa' && subscriptionSnapshot?.mpesaPrompt) {
+      setMpesaPlan(plan);
+      return;
+    }
     setCheckoutBusyId(plan.id);
     const res = await startBillingCheckout(token, plan.id, billingInterval, paymentMethod);
     if (res.success && res.data?.checkoutUrl) {
@@ -297,6 +304,12 @@ export default function PortalSettingsPage() {
       setCheckoutBusyId(null);
     }
   };
+
+  const refreshAfterMpesa = useCallback(() => {
+    toast.success('Subscription activated!');
+    getCurrentOrganization(token).then((r) => { if (r.success && r.data) setOrganization(r.data); });
+    getBillingSubscription(token).then((r) => { if (r.success && r.data) setSubscriptionSnapshot(r.data); });
+  }, [token]);
 
   const handleCancelSubscription = async () => {
     setCancelBusy(true);
@@ -1412,6 +1425,18 @@ export default function PortalSettingsPage() {
                 <p className="text-sm text-gray-500 dark:text-gray-400">{billingLoading ? 'Loading…' : 'No plans are available yet.'}</p>
               )}
             </Section>
+            {mpesaPlan && (
+              <MpesaPayDialog
+                token={token}
+                purpose="plan"
+                planId={mpesaPlan.id}
+                interval={billingInterval}
+                title={`Pay for ${mpesaPlan.name} with M-Pesa`}
+                amountLabel={`KES ${Math.ceil((billingInterval === 'annually' ? mpesaPlan.annualPriceKobo : mpesaPlan.monthlyPriceKobo) / 100).toLocaleString('en-KE')} for one ${billingInterval === 'annually' ? 'year' : 'month'}`}
+                onClose={() => setMpesaPlan(null)}
+                onPaid={refreshAfterMpesa}
+              />
+            )}
           </>
         )}
 

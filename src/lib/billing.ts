@@ -45,6 +45,28 @@ export function verifyBillingReference(token: string | null | undefined, referen
   return request<{ status: string; organization?: Organization }>(`/api/portal/billing/verify?reference=${encodeURIComponent(reference)}`, token);
 }
 
+export interface PlatformMpesaPayment {
+  id: string;
+  purpose: 'plan' | 'addon';
+  amount: number;
+  accountReference: string;
+  status: 'pending' | 'success' | 'failed' | 'cancelled';
+  resultDesc: string | null;
+  mpesaReceipt: string | null;
+}
+
+/** Sends an M-Pesa prompt from RoyalTrack's Paybill for one period of a plan or the online store add-on. */
+export function startMpesaPayment(
+  token: string | null | undefined,
+  input: { purpose: 'plan' | 'addon'; planId?: string; interval: 'monthly' | 'annually'; phone: string },
+) {
+  return request<PlatformMpesaPayment>('/api/portal/billing/mpesa', token, { method: 'POST', body: JSON.stringify(input) });
+}
+
+export function getMpesaPayment(token: string | null | undefined, id: string) {
+  return request<PlatformMpesaPayment>(`/api/portal/billing/mpesa/${encodeURIComponent(id)}`, token);
+}
+
 export interface SubscriptionSnapshot {
   subscription: TenantSubscription | null;
   plan: PlatformPlan | null;
@@ -54,6 +76,8 @@ export interface SubscriptionSnapshot {
   autoRenews?: boolean;
   /** Paid up to this date (ISO), if a payment has been made. */
   paidThrough?: string | null;
+  /** M-Pesa is paid by a prompt from RoyalTrack's Paybill (startMpesaPayment) rather than Paystack's checkout. */
+  mpesaPrompt?: boolean;
 }
 
 export function getBillingSubscription(token?: string | null) {
