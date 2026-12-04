@@ -5,7 +5,9 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="53124f75-4f6d-41b9-86f2-d9f8d085fd7c" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/.idea/claudeCodeEditorTabs.xml" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/supabase/migrations/20261027_01_timestamps_with_time_zone.sql" beforeDir="false" afterPath="$PROJECT_DIR$/supabase/migrations/20261027_01_timestamps_with_time_zone.sql" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -18,6 +20,11 @@
     </persistenceIdMap>
   </component>
   <component name="Git.Settings">
+    <option name="RECENT_BRANCH_BY_REPOSITORY">
+      <map>
+        <entry key="$PROJECT_DIR$" value="feat/apple-sign-in" />
+      </map>
+    </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
   <component name="GitHubPullRequestSearchHistory">{
@@ -32,6 +39,69 @@
     &quot;accountId&quot;: &quot;17251b1d-3092-4316-85d9-21d948d6a52a&quot;
   }
 }</component>
+  <component name="McpProjectServerCommands">
+    <commands />
+    <urls />
+  </component>
+  <component name="NextEditCompletionFeaturesState">
+    <decayedCancelled>
+      <entry key="MS100" value="1.4646375024992615" />
+      <entry key="MS500" value="2.655606877730241" />
+      <entry key="S2" value="4.358549513666926" />
+      <entry key="S5" value="5.235942869624261" />
+      <entry key="S10" value="6.091778085739784" />
+      <entry key="S30" value="11.217418974507883" />
+      <entry key="S60" value="15.941975497651574" />
+      <entry key="M2" value="19.732477034023546" />
+      <entry key="M5" value="22.760530914453213" />
+      <entry key="M10" value="24.08470368180118" />
+      <entry key="M15" value="24.62344272507645" />
+      <entry key="M30" value="25.25539544176656" />
+      <entry key="H1" value="25.689443074584926" />
+      <entry key="H2" value="26.087806493499947" />
+      <entry key="H4" value="26.4362784947768" />
+      <entry key="D1" value="26.88480729913765" />
+      <entry key="W1" value="26.982914343136912" />
+    </decayedCancelled>
+    <decayedSelected>
+      <entry key="MS100" value="0.0" />
+      <entry key="MS500" value="0.0" />
+      <entry key="S2" value="0.0" />
+      <entry key="S5" value="0.0" />
+      <entry key="S10" value="0.0" />
+      <entry key="S30" value="0.0" />
+      <entry key="S60" value="0.0" />
+      <entry key="M2" value="0.0" />
+      <entry key="M5" value="0.0" />
+      <entry key="M10" value="0.0" />
+      <entry key="M15" value="0.0" />
+      <entry key="M30" value="0.0" />
+      <entry key="H1" value="0.0" />
+      <entry key="H2" value="0.0" />
+      <entry key="H4" value="0.0" />
+      <entry key="D1" value="0.0" />
+      <entry key="W1" value="0.0" />
+    </decayedSelected>
+    <decayedShown>
+      <entry key="MS100" value="1.3899302560472158" />
+      <entry key="MS500" value="2.615547150589412" />
+      <entry key="S2" value="4.343074564287528" />
+      <entry key="S5" value="5.228815603206435" />
+      <entry key="S10" value="6.087550345036996" />
+      <entry key="S30" value="11.213521511199357" />
+      <entry key="S60" value="15.9386347409076" />
+      <entry key="M2" value="19.730209179199036" />
+      <entry key="M5" value="22.75940167986593" />
+      <entry key="M10" value="24.08406284482207" />
+      <entry key="M15" value="24.622987663039446" />
+      <entry key="M30" value="25.255139048650616" />
+      <entry key="H1" value="25.68925457376871" />
+      <entry key="H2" value="26.08763818634787" />
+      <entry key="H4" value="26.43615028251914" />
+      <entry key="D1" value="26.884775244945203" />
+      <entry key="W1" value="26.982909414422508" />
+    </decayedShown>
+  </component>
   <component name="ProjectColorInfo">{
   &quot;associatedIndex&quot;: 5,
   &quot;fromUser&quot;: false
@@ -60,13 +130,14 @@
   <component name="PropertiesComponent"><![CDATA[{
   "keyToString": {
     "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.MCP Project settings loaded": "true",
     "RunOnceActivity.ShowReadmeOnStart": "true",
     "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
     "RunOnceActivity.git.unshallow": "true",
     "RunOnceActivity.typescript.service.memoryLimit.init": "true",
     "codeWithMe.voiceChat.enabledByDefault": "false",
     "copilot.chat.legacySessionMetadata.migrated": "true",
-    "git-widget-placeholder": "#78 on feat/workspace-setup-and-lock-policy",
+    "git-widget-placeholder": "main",
     "kotlin-language-version-configured": "true",
     "last_opened_file_path": "/Users/elvismakuthi/Public/WebstormProjects/royalgene-web/royalgene-eCommerce-portal/public",
     "node.js.detected.package.eslint": "true",
@@ -91,7 +162,7 @@
     </configuration>
   </component>
   <component name="ScaScanState">
-    <option name="scaScanTmpDirName" value="aik-sca-scan-1792736198380" />
+    <option name="scaScanTmpDirName" value="aik-sca-scan-1793368768557" />
   </component>
   <component name="SharedIndexes">
     <attachedChunks>

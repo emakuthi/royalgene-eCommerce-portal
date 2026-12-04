@@ -96,8 +96,12 @@ mark_verified() {
 }
 
 # The domain reaches this server: nginx's check file answers on it over plain HTTP.
+# Its address comes from a public resolver, because the VPS's own one can keep a
+# domain's old address (or "no such name") for up to a day after its nameservers move.
 reaches() {
-  [ "$(curl -s --max-time 10 "http://$1/.well-known/acme-challenge/$CHECK_FILE" || true)" = "$CHECK_BODY" ]
+  local ip
+  ip=$(dig +short A "$1" @1.1.1.1 2>/dev/null | grep -E '^[0-9.]+$' | tail -1)
+  [ "$(curl -s --max-time 10 ${ip:+--resolve "$1:80:$ip"} "http://$1/.well-known/acme-challenge/$CHECK_FILE" || true)" = "$CHECK_BODY" ]
 }
 
 valid_host() {

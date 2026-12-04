@@ -8,7 +8,7 @@
 -- are UTC (the server writes toISOString(), and now() runs in UTC — the same
 -- transfer is 21:18:05.886 in StockTransaction and 21:18:05.886+00:00 in
 -- StockTransfer), so `AT TIME ZONE 'UTC'` keeps every instant exactly as is.
--- Afterwards the API returns "+00:00" everywhere and clients show local time.
+-- Afterward the API returns "+00:00" everywhere and clients show local time.
 --
 -- 1) Optional preview — what will change:
 --    SELECT table_name, column_name FROM information_schema.columns
