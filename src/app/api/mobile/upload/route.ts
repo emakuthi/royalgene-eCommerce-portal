@@ -4,6 +4,7 @@ import { publicObjectUrl } from '@/lib/supabase-env';
 import { verifyMobileAuth } from '@/lib/mobile-shop-auth';
 import { assertStorageQuota } from '@/lib/entitlements/enforce.server';
 import { recordFileUpload } from '@/lib/storage-usage.server';
+import { detectImageType } from '@/lib/image-type';
 import { v4 as uuidv4 } from 'uuid';
 
 /**
@@ -37,9 +38,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate MIME type
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!allowedTypes.includes(file.type)) {
+    // Validate the type from the bytes; file.type and the filename are whatever the client sent
+    const buffer = await file.arrayBuffer();
+    const detected = detectImageType(new Uint8Array(buffer));
+    if (!detected) {
       return NextResponse.json(
         { success: false, error: 'Invalid file type. Allowed: JPEG, PNG, WebP, GIF', code: 'VALIDATION_ERROR' },
         { status: 400 },
@@ -66,18 +68,17 @@ export async function POST(request: NextRequest) {
 
     // Build a unique filename, prefixed by tenant so files are attributable
     // and (eventually) listable per-org directly in Storage.
-    const extension = file.name.split('.').pop() || 'jpg';
+    const extension = detected.ext;
     const pathPrefix = organizationId ? `${organizationId}/mobile/` : 'mobile/';
     const filename = customName
       ? `${pathPrefix}${customName}-${uuidv4()}.${extension}`
       : `${pathPrefix}${uuidv4()}.${extension}`;
 
     // Upload to Supabase Storage
-    const buffer = await file.arrayBuffer();
     const { data, error } = await supabaseAdmin.storage
       .from(IMAGE_BUCKET)
       .upload(filename, buffer, {
-        contentType: file.type,
+        contentType: detected.mime,
         upsert: false,
       });
 
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
         bucket: IMAGE_BUCKET,
         storagePath: data.path,
         sizeBytes: file.size,
-        contentType: file.type,
+        contentType: detected.mime,
         uploadedBy: authResult.payload.userId,
       });
     }
