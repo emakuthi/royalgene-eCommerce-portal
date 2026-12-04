@@ -122,6 +122,14 @@ export async function activateOrganization(organizationId: string): Promise<void
 export interface OrganizationWithCounts extends Organization {
   userCount: number;
   shopCount: number;
+  /** How much the workspace is used, so test and abandoned ones stand out on /platform. */
+  productCount: number;
+  saleCount: number;
+  lastSaleAt: string | null;
+  /** Latest sign-in on the web or activity on a phone, by any of its staff. */
+  lastSeenAt: string | null;
+  /** The workspace admins' emails, for search. */
+  adminEmails: string[];
 }
 
 /** Platform-admin view: every organization, with per-org user/shop counts. */
@@ -139,15 +147,43 @@ export async function listOrganizations(opts: { includeDeleted?: boolean } = {})
 
   const withCounts = await Promise.all(
     (orgs as Organization[]).map(async (org) => {
-      const [{ count: userCount }, { count: shopCount }] = await Promise.all([
-        supabaseAdmin.from('User').select('*', { count: 'exact', head: true }).eq('organizationId', org.id),
+      const [users, { count: shopCount }, { count: productCount }, { count: saleCount }, lastSale, lastDevice] = await Promise.all([
+        supabaseAdmin.from('User').select('id, email, role').eq('organizationId', org.id),
         supabaseAdmin.from('Shop').select('*', { count: 'exact', head: true }).eq('organizationId', org.id),
+        supabaseAdmin.from('Product').select('*', { count: 'exact', head: true }).eq('organizationId', org.id),
+        supabaseAdmin.from('SalesEntry').select('*', { count: 'exact', head: true }).eq('organizationId', org.id).is('deletedAt', null),
+        supabaseAdmin.from('SalesEntry').select('createdAt').eq('organizationId', org.id).is('deletedAt', null)
+          .order('createdAt', { ascending: false }).limit(1).maybeSingle(),
+        supabaseAdmin.from('Device').select('lastActiveAt').eq('organizationId', org.id).not('lastActiveAt', 'is', null)
+          .order('lastActiveAt', { ascending: false }).limit(1).maybeSingle(),
       ]);
-      return { ...org, userCount: userCount ?? 0, shopCount: shopCount ?? 0 };
+      const userRows = (users.data ?? []) as { id: string; email: string | null; role: string | null }[];
+      const lastLogin = userRows.length
+        ? await supabaseAdmin.from('PortalUser').select('lastLogin').in('userId', userRows.map((u) => u.id))
+          .not('lastLogin', 'is', null).order('lastLogin', { ascending: false }).limit(1).maybeSingle()
+        : { data: null };
+      return {
+        ...org,
+        userCount: userRows.length,
+        shopCount: shopCount ?? 0,
+        productCount: productCount ?? 0,
+        saleCount: saleCount ?? 0,
+        lastSaleAt: (lastSale.data as { createdAt?: string } | null)?.createdAt ?? null,
+        lastSeenAt: latestOf(
+          (lastLogin.data as { lastLogin?: string } | null)?.lastLogin,
+          (lastDevice.data as { lastActiveAt?: string } | null)?.lastActiveAt,
+        ),
+        adminEmails: userRows.filter((u) => u.role === 'admin' && u.email).map((u) => u.email as string),
+      };
     }),
   );
 
   return withCounts;
+}
+
+function latestOf(...dates: (string | null | undefined)[]): string | null {
+  const known = dates.filter((d): d is string => Boolean(d) && !Number.isNaN(Date.parse(d as string)));
+  return known.length ? known.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) : null;
 }
 
 export async function updateOrganizationStatus(

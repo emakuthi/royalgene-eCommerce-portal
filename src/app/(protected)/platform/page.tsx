@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, Building2, CheckCircle2, Clock, Database, Globe, Package, PauseCircle, Plus, Receipt, RotateCcw, Settings2, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -36,7 +36,10 @@ import {
   updatePlanEntitlements,
   updatePlatformOrganization,
   updatePlatformPlan,
+  filterWorkspaces,
+  workspaceUsage,
   type OrganizationWithCounts,
+  type WorkspaceFilter,
   type PlatformCapacity,
   type PlatformOverview,
   type PlanEntitlementRow,
@@ -83,6 +86,15 @@ const STATUS_STYLES: Record<Organization['status'], string> = {
 
 const PLAN_TIERS: Organization['planTier'][] = ['free', 'starter', 'business', 'pro', 'enterprise', 'legacy'];
 
+const USAGE_LABEL = { active: 'In use', quiet: 'Quiet 30+ days', unused: 'Never used' } as const;
+const USAGE_STYLE = {
+  active: 'text-emerald-700 dark:text-emerald-300',
+  quiet: 'text-amber-700 dark:text-amber-300',
+  unused: 'text-gray-500 dark:text-gray-400',
+} as const;
+
+const shortDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: '2-digit' }) : '—');
+
 function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
     <button
@@ -117,6 +129,8 @@ function PlatformAdminConsole() {
   const [overview, setOverview] = useState<PlatformOverview | null>(null);
   const [capacity, setCapacity] = useState<PlatformCapacity | null>(null);
   const [organizations, setOrganizations] = useState<OrganizationWithCounts[]>([]);
+  const [orgFilter, setOrgFilter] = useState<WorkspaceFilter>({ query: '', status: 'all', plan: 'all', usage: 'all' });
+  const shownOrganizations = useMemo(() => filterWorkspaces(organizations, orgFilter), [organizations, orgFilter]);
   const [selfSignupEnabled, setSelfSignupEnabledState] = useState(true);
   const [signupToggleBusy, setSignupToggleBusy] = useState(false);
   const [allowAllMobileLogins, setAllowAllMobileLoginsState] = useState(false);
@@ -805,6 +819,44 @@ function PlatformAdminConsole() {
             </div>
           </CardHeader>
           <CardContent>
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <Input
+                value={orgFilter.query ?? ''}
+                onChange={(e) => setOrgFilter((f) => ({ ...f, query: e.target.value }))}
+                placeholder="Search name, address, domain or admin email"
+                className="w-full sm:w-80"
+              />
+              <select
+                value={orgFilter.status}
+                onChange={(e) => setOrgFilter((f) => ({ ...f, status: e.target.value as WorkspaceFilter['status'] }))}
+                className="rounded-md border border-[hsl(var(--border))] bg-transparent px-2 py-2 text-sm"
+                aria-label="Status"
+              >
+                <option value="all">Any status</option>
+                {(Object.keys(STATUS_STYLES) as Organization['status'][]).map((st) => <option key={st} value={st}>{st.replace('_', ' ')}</option>)}
+              </select>
+              <select
+                value={orgFilter.plan}
+                onChange={(e) => setOrgFilter((f) => ({ ...f, plan: e.target.value as WorkspaceFilter['plan'] }))}
+                className="rounded-md border border-[hsl(var(--border))] bg-transparent px-2 py-2 text-sm"
+                aria-label="Plan"
+              >
+                <option value="all">Any plan</option>
+                {PLAN_TIERS.map((tier) => <option key={tier} value={tier}>{tier}</option>)}
+              </select>
+              <select
+                value={orgFilter.usage}
+                onChange={(e) => setOrgFilter((f) => ({ ...f, usage: e.target.value as WorkspaceFilter['usage'] }))}
+                className="rounded-md border border-[hsl(var(--border))] bg-transparent px-2 py-2 text-sm"
+                aria-label="Usage"
+              >
+                <option value="all">Any usage</option>
+                {(Object.keys(USAGE_LABEL) as (keyof typeof USAGE_LABEL)[]).map((u) => <option key={u} value={u}>{USAGE_LABEL[u]}</option>)}
+              </select>
+              <span className="text-sm text-gray-500 dark:text-gray-400">
+                {shownOrganizations.length} of {organizations.length}
+              </span>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
@@ -814,12 +866,13 @@ function PlatformAdminConsole() {
                     <th className="py-3">Plan</th>
                     <th className="py-3">Users</th>
                     <th className="py-3">Shops</th>
+                    <th className="py-3">Usage</th>
                     <th className="py-3">Created</th>
                     <th className="py-3">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {organizations.map((org) => (
+                  {shownOrganizations.map((org) => (
                     <tr key={org.id} className="border-b border-[hsl(var(--border))]">
                       <td className="py-4">
                         <div className="font-medium text-gray-900 dark:text-white">{org.name}</div>
@@ -860,8 +913,14 @@ function PlatformAdminConsole() {
                       </td>
                       <td className="py-4 text-gray-600 dark:text-gray-300">{org.userCount}</td>
                       <td className="py-4 text-gray-600 dark:text-gray-300">{org.shopCount}</td>
+                      <td className="py-4 text-xs whitespace-nowrap">
+                        <div className={`font-medium ${USAGE_STYLE[workspaceUsage(org)]}`}>{USAGE_LABEL[workspaceUsage(org)]}</div>
+                        <div className="text-gray-500 dark:text-gray-400">{org.productCount ?? 0} products · {org.saleCount ?? 0} sales</div>
+                        <div className="text-gray-500 dark:text-gray-400">Last sale {shortDate(org.lastSaleAt)} · seen {shortDate(org.lastSeenAt)}</div>
+                      </td>
                       <td className="py-4 text-gray-500 dark:text-gray-400 text-sm">
                         {new Date(org.createdAt).toLocaleDateString()}
+                        {org.adminEmails?.[0] && <div className="text-xs truncate max-w-[180px]" title={org.adminEmails.join(', ')}>{org.adminEmails[0]}</div>}
                       </td>
                       <td className="py-4">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -899,10 +958,10 @@ function PlatformAdminConsole() {
                       </td>
                     </tr>
                   ))}
-                  {!loading && organizations.length === 0 && (
+                  {!loading && shownOrganizations.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
-                        No organizations yet.
+                      <td colSpan={8} className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                        {organizations.length === 0 ? 'No organizations yet.' : 'No workspace matches this search.'}
                       </td>
                     </tr>
                   )}

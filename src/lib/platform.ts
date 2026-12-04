@@ -14,6 +14,42 @@ export interface ApiResult<T = unknown> {
 export interface OrganizationWithCounts extends Organization {
   userCount: number;
   shopCount: number;
+  productCount?: number;
+  saleCount?: number;
+  lastSaleAt?: string | null;
+  lastSeenAt?: string | null;
+  adminEmails?: string[];
+}
+
+/** How a workspace is being used: in use (a sale or sign-in in the last 30 days), quiet, or never used (no products and no sales). */
+export type WorkspaceUsage = 'active' | 'quiet' | 'unused';
+
+const ACTIVE_DAYS = 30;
+
+export function workspaceUsage(org: OrganizationWithCounts, now: number = Date.now()): WorkspaceUsage {
+  if (!org.productCount && !org.saleCount) return 'unused';
+  const latest = Math.max(org.lastSaleAt ? Date.parse(org.lastSaleAt) : 0, org.lastSeenAt ? Date.parse(org.lastSeenAt) : 0);
+  return latest && now - latest <= ACTIVE_DAYS * 86_400_000 ? 'active' : 'quiet';
+}
+
+export interface WorkspaceFilter {
+  /** Matches name, slug, custom domain, id or an admin's email. */
+  query?: string;
+  status?: Organization['status'] | 'all';
+  plan?: Organization['planTier'] | 'all';
+  usage?: WorkspaceUsage | 'all';
+}
+
+export function filterWorkspaces(orgs: OrganizationWithCounts[], filter: WorkspaceFilter, now: number = Date.now()): OrganizationWithCounts[] {
+  const q = filter.query?.trim().toLowerCase() ?? '';
+  return orgs.filter((org) => {
+    if (filter.status && filter.status !== 'all' && org.status !== filter.status) return false;
+    if (filter.plan && filter.plan !== 'all' && org.planTier !== filter.plan) return false;
+    if (filter.usage && filter.usage !== 'all' && workspaceUsage(org, now) !== filter.usage) return false;
+    if (!q) return true;
+    return [org.name, org.slug, org.customDomain, org.id, ...(org.adminEmails ?? [])]
+      .some((v) => typeof v === 'string' && v.toLowerCase().includes(q));
+  });
 }
 
 export interface PlatformOverview {
