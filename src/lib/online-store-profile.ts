@@ -116,6 +116,7 @@ export const DEFAULT_STORE_PROFILE: StoreProfile = {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CONTACT_IN_TEXT = /[^\s@]+@[^\s@]+\.[a-z]{2,}|https?:\/\/|www\./i;
 const PHONE = /^\+?[0-9 ()-]{7,20}$/;
 const ADS_CONVERSION = /^AW-\d{6,15}\/[\w-]{4,40}$/;
 const VERIFICATION = /^[\w-]{10,100}$/;
@@ -193,6 +194,11 @@ export function validateStoreProfile(input: unknown): { profile: StoreProfile; e
 
   const storeType = text(content.storeType, 40) || 'Store';
   if (!STORE_TYPES.some((t) => t.value === storeType)) errors.push('Choose what kind of shop this is.');
+
+  // The title and description go into the browser tab and Google results; contact details belong in the business section.
+  for (const [label, value] of [['Store title', content.title], ['Store description', content.description]] as const) {
+    if (CONTACT_IN_TEXT.test(text(value, 300))) errors.push(`${label} shouldn't contain an email address or web link.`);
+  }
 
   const returnDays = Number(content.returnDays ?? 0);
   if (!Number.isInteger(returnDays) || returnDays < 0 || returnDays > 90) errors.push('Returns window must be 0 to 90 days.');

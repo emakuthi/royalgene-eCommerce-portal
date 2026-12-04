@@ -1,5 +1,6 @@
 import 'server-only';
 import { promises as dns } from 'node:dns';
+import { isIPv4 } from 'node:net';
 import { supabaseAdmin } from './supabase-client';
 import { ROOT_DOMAIN } from './tenant';
 import type { DomainInstructions, DomainState } from './domains';
@@ -32,23 +33,70 @@ function instructions(): DomainInstructions {
   return { cnameTarget: rootHost(), aRecordTarget: SERVER_IP, verification: [] };
 }
 
+// Public resolvers: the VPS's own one can keep a domain's old address, or "no
+// such name", for up to a day after its nameservers move.
+const publicDns = new dns.Resolver({ timeout: 4000, tries: 2 });
+publicDns.setServers(['1.1.1.1', '8.8.8.8']);
+
+/** Cloudflare's proxy ranges (www.cloudflare.com/ips-v4): an A record here means the orange cloud is on. */
+const CLOUDFLARE_V4 = [
+  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
+  '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+  '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+];
+
+function ipToInt(ip: string): number {
+  return ip.split('.').reduce((n, part) => (n << 8) + Number(part), 0) >>> 0;
+}
+
+export function isCloudflareIp(ip: string): boolean {
+  if (!isIPv4(ip)) return false;
+  const n = ipToInt(ip);
+  return CLOUDFLARE_V4.some((cidr) => {
+    const [base, bits] = cidr.split('/');
+    const mask = Number(bits) === 0 ? 0 : (~0 << (32 - Number(bits))) >>> 0;
+    return (n & mask) === (ipToInt(base) & mask);
+  });
+}
+
+/** Where public DNS sends a domain now; empty when it has no A record (or the lookup failed). */
+export async function publicAddresses(domain: string): Promise<string[]> {
+  try {
+    return await publicDns.resolve4(domain);
+  } catch {
+    return [];
+  }
+}
+
+export interface DomainCheck {
+  /** Our server answers on the domain. */
+  reaches: boolean;
+  /** Its A records on public DNS. */
+  addresses: string[];
+  /** The records go through Cloudflare's proxy, which must be off ("DNS only") for our certificate. */
+  proxied: boolean;
+}
+
 /**
- * Whether the domain reaches this server: nginx's check file answers over
- * plain HTTP (this also works behind a Cloudflare proxy), or its DNS points
- * straight at the VPS (in case the server can't reach its own public address).
+ * Whether the domain reaches this server: its public DNS points straight at
+ * the VPS, or nginx's check file answers over plain HTTP (in case the server
+ * can't look the name up the way visitors do).
  */
-export async function domainReachesServer(domain: string): Promise<boolean> {
+export async function checkDomain(domain: string): Promise<DomainCheck> {
+  const addresses = await publicAddresses(domain);
+  const proxied = addresses.length > 0 && addresses.every(isCloudflareIp);
+  if (addresses.includes(SERVER_IP)) return { reaches: true, addresses, proxied: false };
   try {
     const res = await fetch(`http://${domain}${CHECK_PATH}`, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(8000) });
-    if (res.ok && (await res.text()).trim() === CHECK_BODY) return true;
+    if (res.ok && (await res.text()).trim() === CHECK_BODY && !proxied) return { reaches: true, addresses, proxied };
   } catch {
-    // fall through to the DNS check
+    // not reachable over HTTP either
   }
-  try {
-    return (await dns.resolve4(domain)).includes(SERVER_IP);
-  } catch {
-    return false;
-  }
+  return { reaches: false, addresses, proxied };
+}
+
+export async function domainReachesServer(domain: string): Promise<boolean> {
+  return (await checkDomain(domain)).reaches;
 }
 
 /** Attaches a new custom domain to an organization. Always starts 'pending' — see resolveOrganizationByCustomDomainEdge for why. */

@@ -36,4 +36,16 @@ describe('store profile content (kept in step with the storefront)', () => {
     expect(profile.content).toMatchObject({ description: 'Fresh fruit daily.', returnDays: 3 });
     expect(profile.marketing.googleAdsConversion).toBe('AW-123456789/AbCdEf');
   });
+
+  it('keeps contact details out of the title and description', async () => {
+    const { DEFAULT_STORE_PROFILE, validateStoreProfile } = await import('@/lib/online-store-profile');
+    const withContent = (content: Record<string, unknown>) => ({
+      ...DEFAULT_STORE_PROFILE,
+      business: { ...DEFAULT_STORE_PROFILE.business, phone: '+254 700 000 000' },
+      content: { ...DEFAULT_STORE_PROFILE.content, ...content },
+    });
+    expect(validateStoreProfile(withContent({ title: 'shop@mailinator.com' })).errors).toContain("Store title shouldn't contain an email address or web link.");
+    expect(validateStoreProfile(withContent({ description: 'See www.myshop.co.ke' })).errors).toContain("Store description shouldn't contain an email address or web link.");
+    expect(validateStoreProfile(withContent({ title: 'Dresses & Shoes in Nairobi' })).errors).toEqual([]);
+  });
 });

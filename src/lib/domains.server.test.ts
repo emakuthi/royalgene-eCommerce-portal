@@ -32,11 +32,17 @@ vi.mock('./supabase-client', () => ({
 }));
 
 let resolved: string[] | Error;
+// What public DNS (the Resolver the module asks) returns for any name.
 vi.mock('node:dns', () => ({
-  promises: { resolve4: async () => { if (resolved instanceof Error) throw resolved; return resolved; } },
+  promises: {
+    Resolver: class {
+      setServers() {}
+      async resolve4() { if (resolved instanceof Error) throw resolved; return resolved; }
+    },
+  },
 }));
 
-import { refreshCustomDomainStatus, removeCustomDomain, setCustomDomain } from './domains.server';
+import { checkDomain, isCloudflareIp, refreshCustomDomainStatus, removeCustomDomain, setCustomDomain } from './domains.server';
 
 const answersCheck = (body: string) =>
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(body, { status: 200 }));
@@ -89,6 +95,25 @@ describe('custom domains on the VPS', () => {
     unreachable();
     expect(await refreshCustomDomainStatus('org-1')).toMatchObject({ status: 'verified', reachable: false });
     expect(updates).toHaveLength(0);
+  });
+
+  it('flags records behind the Cloudflare proxy, even when the check answers through it', async () => {
+    answersCheck('royaltrack-ok');
+    resolved = ['104.21.28.26', '172.67.170.51'];
+    expect(await checkDomain('portal.example.com')).toEqual({ reaches: false, addresses: ['104.21.28.26', '172.67.170.51'], proxied: true });
+  });
+
+  it('reports the old address a moved domain still points to', async () => {
+    unreachable();
+    resolved = ['102.218.215.41'];
+    expect(await checkDomain('shop.example.com')).toEqual({ reaches: false, addresses: ['102.218.215.41'], proxied: false });
+  });
+
+  it('knows Cloudflare proxy addresses', () => {
+    expect(isCloudflareIp('104.21.28.26')).toBe(true);
+    expect(isCloudflareIp('172.67.170.51')).toBe(true);
+    expect(isCloudflareIp('195.110.58.34')).toBe(false);
+    expect(isCloudflareIp('not-an-ip')).toBe(false);
   });
 
   it('removing only frees the domain (the VPS script removes the site)', async () => {
