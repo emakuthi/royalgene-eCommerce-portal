@@ -5,7 +5,7 @@ import { getAddonPrice, isAddonTrialing, readStoreAddon } from '@/lib/store-addo
 import { isPlatformMpesaFor } from '@/lib/platform-mpesa.server';
 import { mergeProfile, starterProfile, validateStoreProfile, withDefaults, type StoreProfile } from '@/lib/online-store-profile';
 import { isMpesaEnabled } from '@/lib/mpesa-payments.server';
-import { domainReachesServer, SERVER_IP } from '@/lib/domains.server';
+import { checkDomain, SERVER_IP } from '@/lib/domains.server';
 
 /**
  * A workspace's online store: the website the storefront (royalgene-eCommerce)
@@ -90,7 +90,15 @@ export interface OnlineStore {
    * For the own domain: the DNS records to set, and whether it reaches our server yet.
    * The VPS then issues its certificate within minutes (scripts/vps/custom-domains.sh).
    */
-  domainSetup: { aRecord: string; wwwCname: string; connected: boolean } | null;
+  domainSetup: {
+    aRecord: string;
+    wwwCname: string;
+    connected: boolean;
+    /** Where public DNS sends the domain while it isn't connected. */
+    pointsTo: string[];
+    /** The records go through Cloudflare's proxy; they must be "DNS only". */
+    proxied: boolean;
+  } | null;
   profile: StoreProfile;
   /** What's still missing before the store can go live ([] when ready). */
   profileProblems: string[];
@@ -157,7 +165,7 @@ function effectiveProfile(org: OrgRow, saved: string | undefined): StoreProfile 
 
 export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
   const org = await readOrg(orgId);
-  const [access, addonRow, price, profileRow, whatsappRow, methodsRow, detailsRow, promptsAvailable, connected] = await Promise.all([
+  const [access, addonRow, price, profileRow, whatsappRow, methodsRow, detailsRow, promptsAvailable, domainCheck] = await Promise.all([
     getOnlineStoreAccess(orgId),
     readStoreAddon(orgId),
     getAddonPrice(),
@@ -166,7 +174,7 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
     readSetting(orgId, METHODS_KEY),
     readSetting(orgId, DETAILS_KEY),
     isMpesaEnabled(orgId).catch(() => false),
-    org.storeDomain ? domainReachesServer(org.storeDomain).catch(() => false) : Promise.resolve(false),
+    org.storeDomain ? checkDomain(org.storeDomain).catch(() => null) : Promise.resolve(null),
   ]);
   const profile = effectiveProfile(org, profileRow?.value);
   const methods = (parseJson(methodsRow?.value) ?? {}) as { mpesa?: { enabled?: boolean }; card?: { enabled?: boolean } };
@@ -191,7 +199,15 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
     enabled: Boolean(org.storeEnabled),
     storeAddress: `https://${org.slug}.${STORE_ROOT_DOMAIN}`,
     domain: org.storeDomain,
-    domainSetup: org.storeDomain ? { aRecord: SERVER_IP, wwwCname: org.storeDomain, connected } : null,
+    domainSetup: org.storeDomain
+      ? {
+          aRecord: SERVER_IP,
+          wwwCname: org.storeDomain,
+          connected: Boolean(domainCheck?.reaches),
+          pointsTo: domainCheck?.reaches ? [] : (domainCheck?.addresses ?? []),
+          proxied: Boolean(domainCheck?.proxied),
+        }
+      : null,
     profile,
     profileProblems: validateStoreProfile(profile).errors,
     whatsappNumber: whatsappRow?.value ?? '',

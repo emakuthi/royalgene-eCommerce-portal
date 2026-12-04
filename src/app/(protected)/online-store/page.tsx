@@ -20,7 +20,7 @@ interface OnlineStore {
   enabled: boolean;
   storeAddress: string;
   domain: string | null;
-  domainSetup: { aRecord: string; wwwCname: string; connected: boolean } | null;
+  domainSetup: { aRecord: string; wwwCname: string; connected: boolean; pointsTo: string[]; proxied: boolean } | null;
   profile: StoreProfile;
   profileProblems: string[];
   whatsappNumber: string;
@@ -328,6 +328,25 @@ export default function OnlineStorePage() {
                     <span className="text-amber-600">waiting for DNS</span>
                   )}
                 </p>
+                {!store.domainSetup.connected && store.domainSetup.proxied && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    Your domain is on Cloudflare with the proxy on (orange
+                    cloud). Edit both records and switch them to &quot;DNS
+                    only&quot; (grey cloud), or the website can&apos;t get its
+                    secure certificate.
+                  </p>
+                )}
+                {!store.domainSetup.connected &&
+                  !store.domainSetup.proxied &&
+                  store.domainSetup.pointsTo.length > 0 && (
+                    <p className="text-xs text-amber-700 dark:text-amber-400">
+                      Your domain still points to{" "}
+                      {store.domainSetup.pointsTo.join(", ")}. Change the A
+                      record to {store.domainSetup.aRecord}. If you just moved
+                      the domain to new nameservers, the old address can take
+                      a few hours to clear.
+                    </p>
+                  )}
                 <p className="text-xs text-gray-500 dark:text-gray-400">
                   Where you bought the domain, add these records (changes can
                   take up to a few hours to spread):
@@ -354,8 +373,10 @@ export default function OnlineStorePage() {
                   </tbody>
                 </table>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  If the domain uses Cloudflare, set these records to &quot;DNS
-                  only&quot;.
+                  If the domain uses Cloudflare, set both records to &quot;DNS
+                  only&quot; (grey cloud) and ignore Cloudflare&apos;s suggestion
+                  to turn the proxy on. Don&apos;t change MX records, so your
+                  email keeps working.
                 </p>
               </div>
             )}
