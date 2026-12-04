@@ -5,6 +5,7 @@ import { assertFeatureEnabled } from '@/lib/entitlements/enforce.server';
 import { FeatureCode } from '@/lib/entitlements/feature-codes';
 import { getAuthorizationUrl, isQuickBooksConfigured } from '@/lib/accounting/quickbooks.server';
 import { signOAuthState } from '@/lib/accounting/oauth-state.server';
+import { publicUrl } from '@/lib/urls';
 
 // GET /api/portal/integrations/quickbooks/connect — returns the Intuit consent URL; the
 // client does the actual redirect (this app's auth is Bearer-header-only, so a plain
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
   const featureResponse = await assertFeatureEnabled(auth.organizationId, FeatureCode.ACCOUNTING_INTEGRATION);
   if (featureResponse) return featureResponse;
 
-  const redirectUri = `${request.nextUrl.origin}/api/portal/integrations/quickbooks/callback`;
+  const redirectUri = publicUrl(request, '/api/portal/integrations/quickbooks/callback').toString();
   const state = signOAuthState(auth.organizationId, auth.userId);
   const authorizationUrl = getAuthorizationUrl(redirectUri, state);
 

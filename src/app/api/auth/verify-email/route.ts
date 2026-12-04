@@ -3,13 +3,14 @@ import { createHash } from 'node:crypto';
 import { supabaseAdmin } from '@/lib/supabase-client';
 import { activateOrganization } from '@/lib/organizations.server';
 import logger from '@/lib/logger';
+import { publicUrl } from '@/lib/urls';
 
 // GET /api/auth/verify-email?token=... — consumes an email verification token,
 // marks the User as verified, and activates the Organization (moving it out
 // of 'pending_verification'). Redirects to a static confirmation page.
 export async function GET(request: NextRequest) {
   const token = request.nextUrl.searchParams.get('token');
-  const redirect = (ok: boolean) => NextResponse.redirect(new URL(`/verify-email?ok=${ok}`, request.url));
+  const redirect = (ok: boolean) => NextResponse.redirect(publicUrl(request, `/verify-email?ok=${ok}`));
 
   if (!token) return redirect(false);
 

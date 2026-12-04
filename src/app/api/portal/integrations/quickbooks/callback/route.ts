@@ -3,6 +3,7 @@ import { exchangeCodeForTokens } from '@/lib/accounting/quickbooks.server';
 import { verifyOAuthState } from '@/lib/accounting/oauth-state.server';
 import { saveQuickBooksConnection } from '@/lib/integrations/quickbooks-connection.server';
 import logger from '@/lib/logger';
+import { publicUrl } from '@/lib/urls';
 
 // GET /api/portal/integrations/quickbooks/callback — Intuit redirects the browser here after
 // consent. No Authorization header is available (top-level navigation) — the signed `state`
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
   const errorParam = request.nextUrl.searchParams.get('error');
 
   const redirectTo = (status: 'connected' | 'error') =>
-    NextResponse.redirect(new URL(`/settings?tab=integrations&qb=${status}`, request.url));
+    NextResponse.redirect(publicUrl(request, `/settings?tab=integrations&qb=${status}`));
 
   if (errorParam || !code || !state || !realmId) {
     logger.warn('[quickbooks] callback missing params or denied', { errorParam, hasCode: Boolean(code), hasState: Boolean(state), hasRealmId: Boolean(realmId) });
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
     return redirectTo('error');
   }
 
-  const redirectUri = `${request.nextUrl.origin}/api/portal/integrations/quickbooks/callback`;
+  const redirectUri = publicUrl(request, '/api/portal/integrations/quickbooks/callback').toString();
   const tokenResult = await exchangeCodeForTokens(code, redirectUri);
   if (!tokenResult.ok) {
     logger.warn('[quickbooks] token exchange failed', { error: tokenResult.error });
