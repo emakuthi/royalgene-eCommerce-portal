@@ -4,7 +4,7 @@ import { findOrProvisionUserForSocialIdentity } from '@/lib/social-auth-provisio
 import { buildPortalAuthResponse } from '@/lib/portal-auth-response.server';
 import { consumeOAuthState, clearOAuthState } from '@/lib/oauth-state.server';
 import { trackActivity, extractClientIp, detectDeviceType } from '@/lib/activity-tracker';
-import { getOrgUrlFor } from '@/lib/urls';
+import { getOrgUrlFor, publicUrl } from '@/lib/urls';
 import logger from '@/lib/logger';
 
 /**
@@ -16,7 +16,7 @@ import logger from '@/lib/logger';
  */
 export async function GET(request: NextRequest) {
   const fail = (reason: string) => {
-    const res = NextResponse.redirect(new URL(`/login?error=${reason}`, request.url));
+    const res = NextResponse.redirect(publicUrl(request, `/login?error=${reason}`));
     clearOAuthState(res);
     return res;
   };
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get('code');
   if (!code) return fail('google_signin_failed');
 
-  const redirectUri = new URL('/api/portal/auth/google/callback', request.url).toString();
+  const redirectUri = publicUrl(request, '/api/portal/auth/google/callback').toString();
   const identity = await exchangeGoogleAuthCode(code, redirectUri);
   if (!identity) return fail('google_signin_failed');
   if (!identity.emailVerified) return fail('google_email_not_verified');

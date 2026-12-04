@@ -15,7 +15,10 @@ vi.mock('@/lib/receipts/drive-connection.server', () => ({ saveDriveConnection: 
 vi.mock('@/lib/receipts/receipts.server', () => ({ RECEIPTS_ROOT_FOLDER: 'RoyalTrack Receipts' }));
 vi.mock('@/lib/receipts/drive-oauth-urls.server', () => ({ driveCallbackUrl: () => 'https://royalgene.example.test/api/portal/integrations/google-drive/callback' }));
 vi.mock('@/lib/organizations.server', () => ({ getOrganizationById: vi.fn(async () => ({ id: 'org-1', slug: 'shop' })) }));
-vi.mock('@/lib/urls', () => ({ getOrgUrlFor: (_o: unknown, path: string) => `https://shop.example.test${path}` }));
+vi.mock('@/lib/urls', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/urls')>()),
+  getOrgUrlFor: (_o: unknown, path: string) => `https://shop.example.test${path}`,
+}));
 vi.mock('@/lib/logger', () => ({ default: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 
 import { GET } from './route';

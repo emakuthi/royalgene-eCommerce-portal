@@ -5,7 +5,7 @@ import { saveDriveConnection } from '@/lib/receipts/drive-connection.server';
 import { RECEIPTS_ROOT_FOLDER } from '@/lib/receipts/receipts.server';
 import { driveCallbackUrl } from '@/lib/receipts/drive-oauth-urls.server';
 import { getOrganizationById } from '@/lib/organizations.server';
-import { getOrgUrlFor } from '@/lib/urls';
+import { getOrgUrlFor, publicUrl } from '@/lib/urls';
 import logger from '@/lib/logger';
 
 const APP_MESSAGES: Record<string, { title: string; body: string }> = {
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
   const identity = verifyOAuthState(p.get('state') ?? '');
   const org = identity ? await getOrganizationById(identity.organizationId) : null;
   const back = (status: string) => identity?.app ? appDonePage(status) : NextResponse.redirect(
-    org ? getOrgUrlFor(org, `/settings?tab=integrations&drive=${status}`) : new URL(`/settings?tab=integrations&drive=${status}`, request.url),
+    org ? getOrgUrlFor(org, `/settings?tab=integrations&drive=${status}`) : publicUrl(request, `/settings?tab=integrations&drive=${status}`),
   );
 
   const code = p.get('code');

@@ -37,3 +37,17 @@ export function getOrgUrlFor(org: OrgUrlTarget, path: string = '/'): string {
   const verifiedDomain = org.customDomainStatus === 'verified' ? org.customDomain : null;
   return getOrgUrl(org.slug, path, verifiedDomain);
 }
+
+/**
+ * An absolute URL on the host the visitor actually used, for redirects and
+ * OAuth redirect URIs. Inside the VPS container `request.url` carries the
+ * server's own bind address (https://0.0.0.0:3000), so the host comes from the
+ * Host header the proxy forwards instead.
+ */
+export function publicUrl(request: Request, path: string): URL {
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  if (!host || host.startsWith('0.0.0.0')) return new URL(path, request.url);
+  const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1');
+  const proto = request.headers.get('x-forwarded-proto') ?? (isLocal ? 'http' : 'https');
+  return new URL(path, `${proto.split(',')[0].trim()}://${host.split(',')[0].trim()}`);
+}
