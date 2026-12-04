@@ -88,6 +88,8 @@ export interface PlatformCapacity {
   totalProducts: number;
   monthlyTransactions: number;
   totalStorageBytes: number;
+  /** The VPS's shared disk; null where it can't be read. */
+  serverDisk: { totalBytes: number; freeBytes: number; usedBytes: number; usedPercent: number } | null;
   tenantsNearingLimit: Array<{
     organizationId: string;
     organizationName: string;

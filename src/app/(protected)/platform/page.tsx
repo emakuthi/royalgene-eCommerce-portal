@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { AlertTriangle, Building2, CheckCircle2, Clock, Database, Globe, Package, PauseCircle, Plus, Receipt, RotateCcw, Settings2, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, Building2, CheckCircle2, Clock, Database, Globe, HardDrive, Package, PauseCircle, Plus, Receipt, RotateCcw, Settings2, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -108,6 +108,38 @@ function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (
     >
       <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-5' : 'translate-x-0'}`} />
     </button>
+  );
+}
+
+function ServerDiskBar({ disk, loading }: { disk: PlatformCapacity['serverDisk']; loading: boolean }) {
+  if (loading) return <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">Loading server disk…</p>;
+  if (!disk) return <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">Server disk usage isn't available on this host.</p>;
+  const tone = disk.usedPercent >= 90 ? 'bg-red-600' : disk.usedPercent >= 80 ? 'bg-amber-500' : 'bg-emerald-600';
+  return (
+    <div className="mb-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+        <h3 className="text-sm font-medium text-gray-900 dark:text-white flex items-center gap-2">
+          <HardDrive className="h-4 w-4 text-gray-500" />
+          Server disk (VPS)
+        </h3>
+        <span className="text-sm text-gray-600 dark:text-gray-300">
+          {formatBytes(disk.usedBytes)} of {formatBytes(disk.totalBytes)} used · <strong>{formatBytes(disk.freeBytes)} free</strong>
+        </span>
+      </div>
+      <div
+        className="h-3 w-full rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden"
+        role="progressbar"
+        aria-valuenow={disk.usedPercent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label="Server disk used"
+      >
+        <div className={`h-full ${tone}`} style={{ width: `${Math.min(100, disk.usedPercent)}%` }} />
+      </div>
+      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+        {disk.usedPercent}% full. Shared by the database, uploaded photos and every app on the server.
+      </p>
+    </div>
   );
 }
 
@@ -607,8 +639,9 @@ function PlatformAdminConsole() {
         {/* Capacity — application-metered cross-tenant usage */}
         <Section
           title="Capacity"
-          description="Application-metered usage across every tenant. Supabase infrastructure-level metrics (database/disk usage, connection pool, etc.) require Management API access this app doesn't have configured, so they're intentionally not shown here rather than guessed."
+          description="Usage across every tenant, and the VPS disk they all share. You're emailed every day once the disk is 80% full."
         >
+          <ServerDiskBar disk={capacity?.serverDisk ?? null} loading={loading} />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
             <StatCard title="Total Products" value={loading ? '-' : capacity?.totalProducts ?? 0} icon={<Package className="h-8 w-8 text-indigo-600" />} />
             <StatCard title="Transactions This Month" value={loading ? '-' : (capacity?.monthlyTransactions ?? 0).toLocaleString()} icon={<Receipt className="h-8 w-8 text-teal-600" />} />
