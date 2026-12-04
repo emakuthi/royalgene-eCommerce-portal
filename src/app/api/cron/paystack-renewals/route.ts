@@ -5,6 +5,7 @@ import { reconcilePaystackRenewals } from '@/lib/billing/paystack-renewals.serve
 import { sendRenewalReminders } from '@/lib/billing/renewal-reminders.server';
 import { sendTrialReminders } from '@/lib/billing/trial-reminders.server';
 import { runStoreAddonJobs } from '@/lib/billing/store-addon-jobs.server';
+import { checkServerDisk } from '@/lib/server-disk.server';
 import logger from '@/lib/logger';
 
 /**
@@ -13,6 +14,7 @@ import logger from '@/lib/logger';
  * paid workspace never turns read-only by mistake, then emails workspaces
  * paying by M-Pesa whose plan runs out soon, and admins whose free trial is
  * ending or has just ended, and runs the online store add-on's daily jobs.
+ * Also warns super admins by email when the VPS disk is nearly full.
  * Guarded by CRON_SECRET, like the other crons.
  */
 export async function GET(request: NextRequest) {
@@ -28,6 +30,8 @@ export async function GET(request: NextRequest) {
     const trials = await sendTrialReminders();
     // The online store add-on: missed card renewals, reminders, and switching off unpaid websites.
     const store = await runStoreAddonJobs();
+    // Not billing, but this is the job that runs every day; a failure here doesn't fail the run.
+    const disk = await checkServerDisk().catch(() => null);
     logger.info('Cron Paystack renewal check', {
       ...(result ?? { skipped: 'Paystack not configured' }),
       remindersDue: reminders.due,
@@ -35,6 +39,7 @@ export async function GET(request: NextRequest) {
       trialRemindersDue: trials.due,
       trialRemindersSent: trials.sent,
       store,
+      disk,
     });
     return jsonResponse({ success: (result?.failed ?? 0) === 0 && store.failed === 0, data: { ...(result ?? {}), reminders, trials, store } });
   } catch (err) {

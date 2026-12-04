@@ -1,12 +1,11 @@
 import 'server-only';
 import { supabaseAdmin } from './supabase-client';
+import { readServerDisk, type ServerDisk } from './server-disk.server';
 
 /**
- * Cross-tenant aggregate usage — application-level metrics only. Deliberately
- * does NOT include Supabase infrastructure metrics (DB disk %, connection
- * pool usage, etc.) — those require the Supabase Management API, which this
- * app has no credentials for. Fabricating them would violate the whole point
- * of a capacity dashboard, so they're omitted rather than guessed.
+ * Cross-tenant aggregate usage, plus the VPS disk everything shares (read
+ * with statfs from inside the container). Database connection metrics are
+ * not included.
  */
 export interface PlatformCapacity {
   totalTenants: number;
@@ -15,6 +14,8 @@ export interface PlatformCapacity {
   totalProducts: number;
   monthlyTransactions: number;
   totalStorageBytes: number;
+  /** The VPS's shared disk; null where it can't be read. */
+  serverDisk: ServerDisk | null;
   /** Tenants that crossed a usage threshold in the current calendar-month period, most severe first. */
   tenantsNearingLimit: Array<{
     organizationId: string;
@@ -44,6 +45,7 @@ export async function getPlatformCapacity(): Promise<PlatformCapacity> {
     { count: monthlyTransactions },
     storageRows,
     thresholdRows,
+    serverDisk,
   ] = await Promise.all([
     supabaseAdmin.from('Organization').select('*', { count: 'exact', head: true }),
     supabaseAdmin.from('User').select('*', { count: 'exact', head: true }),
@@ -61,6 +63,7 @@ export async function getPlatformCapacity(): Promise<PlatformCapacity> {
       .order('threshold', { ascending: false })
       .order('notifiedAt', { ascending: false })
       .limit(20),
+    readServerDisk(),
   ]);
 
   const totalStorageBytes = (storageRows.data ?? []).reduce(
@@ -90,6 +93,7 @@ export async function getPlatformCapacity(): Promise<PlatformCapacity> {
     totalProducts: totalProducts ?? 0,
     monthlyTransactions: monthlyTransactions ?? 0,
     totalStorageBytes,
+    serverDisk,
     tenantsNearingLimit: rows.map((r) => ({
       organizationId: r.organizationId,
       organizationName: orgNameMap.get(r.organizationId) ?? 'Unknown',
