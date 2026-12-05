@@ -38,6 +38,7 @@ describe('tenant-integration-config (M-Pesa)', () => {
       businessShortCode: '174379',
       environment: 'sandbox',
       callbackUrl: 'https://a.example.com/api/mpesa/callback',
+      tillNumber: null,
     });
   });
 

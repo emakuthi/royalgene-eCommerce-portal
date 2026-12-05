@@ -30,6 +30,7 @@ export interface MpesaConfigSummary {
   businessShortCode: string | null;
   environment: 'sandbox' | 'production' | null;
   callbackUrl: string | null;
+  tillNumber: string | null;
   isActive: boolean;
   configuredAt: string;
 }
@@ -41,6 +42,8 @@ export interface SetMpesaConfigInput {
   passkey: string;
   environment: 'sandbox' | 'production';
   callbackUrl: string;
+  /** Buy Goods only: the till number; businessShortCode is then the store number. */
+  tillNumber?: string;
 }
 
 export function getMpesaConfig(token?: string | null) {

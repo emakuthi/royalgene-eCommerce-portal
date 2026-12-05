@@ -377,7 +377,7 @@ export default function PortalSettingsPage() {
   const [mpesaBusy, setMpesaBusy] = useState(false);
   const [mpesaForm, setMpesaForm] = useState({
     consumerKey: '', consumerSecret: '', businessShortCode: '', passkey: '',
-    environment: 'sandbox' as 'sandbox' | 'production', callbackUrl: '',
+    environment: 'sandbox' as 'sandbox' | 'production', callbackUrl: '', tillNumber: '',
   });
 
   useEffect(() => {
@@ -395,7 +395,7 @@ export default function PortalSettingsPage() {
     const res = await setMpesaConfig(token, mpesaForm);
     if (res.success) {
       setMpesaConfigState(res.data ?? null);
-      setMpesaForm({ consumerKey: '', consumerSecret: '', businessShortCode: '', passkey: '', environment: 'sandbox', callbackUrl: '' });
+      setMpesaForm({ consumerKey: '', consumerSecret: '', businessShortCode: '', passkey: '', environment: 'sandbox', callbackUrl: '', tillNumber: '' });
       toast.success('M-Pesa credentials saved');
     } else {
       toast.error(res.error || 'Failed to save M-Pesa credentials');
@@ -1521,7 +1521,9 @@ export default function PortalSettingsPage() {
                     <div className="rounded-lg border border-[hsl(var(--border))] p-4 flex items-center justify-between">
                       <div>
                         <p className="text-sm font-medium text-gray-900 dark:text-white">
-                          Shortcode {mpesaConfig.businessShortCode} · {mpesaConfig.environment}
+                          {mpesaConfig.tillNumber
+                            ? `Till ${mpesaConfig.tillNumber} (store ${mpesaConfig.businessShortCode})`
+                            : `Paybill ${mpesaConfig.businessShortCode}`} · {mpesaConfig.environment}
                         </p>
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                           Configured {new Date(mpesaConfig.configuredAt).toLocaleDateString()} — credentials are encrypted and never shown again
@@ -1556,6 +1558,11 @@ export default function PortalSettingsPage() {
                         <Label>Passkey *</Label>
                         <Input type="password" value={mpesaForm.passkey} onChange={(e) => setMpesaForm((f) => ({ ...f, passkey: e.target.value }))} required />
                       </div>
+                    </div>
+                    <div>
+                      <Label>Till number (Buy Goods only)</Label>
+                      <Input value={mpesaForm.tillNumber} onChange={(e) => setMpesaForm((f) => ({ ...f, tillNumber: e.target.value }))} inputMode="numeric" placeholder="Leave blank for a Paybill" />
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">For a till, put the store number Safaricom gave the passkey for in Business Shortcode and the till customers pay here.</p>
                     </div>
                     <div>
                       <div>
