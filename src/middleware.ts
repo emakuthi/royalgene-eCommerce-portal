@@ -57,6 +57,9 @@ const TENANT_OPTIONAL_PATHS = [
   // The storefront's server asking for an M-Pesa prompt; it names the workspace and is guarded by STOREFRONT_SERVICE_SECRET.
   '/api/internal/storefront-mpesa',
   '/download',
+  // Google Play's account deletion link: public, so people who can't sign in can still ask.
+  '/delete-account',
+  '/api/account-deletion',
 ];
 
 function isTenantOptional(pathname: string): boolean {
