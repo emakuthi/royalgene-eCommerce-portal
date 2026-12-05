@@ -14,6 +14,8 @@ export interface MpesaFullConfig extends MpesaCredentials {
   businessShortCode: string;
   environment: 'sandbox' | 'production';
   callbackUrl: string;
+  /** Buy Goods: the till paid, under the store number in businessShortCode. Null/absent = Paybill. */
+  tillNumber?: string | null;
 }
 
 /** Non-secret fields only — safe to return to the client. Secrets are write-only once saved. */
@@ -21,6 +23,7 @@ export interface MpesaConfigSummary {
   businessShortCode: string | null;
   environment: 'sandbox' | 'production' | null;
   callbackUrl: string | null;
+  tillNumber: string | null;
   isActive: boolean;
   configuredAt: string;
 }
@@ -29,6 +32,7 @@ interface TenantIntegrationConfigRow {
   businessShortCode: string | null;
   environment: 'sandbox' | 'production' | null;
   callbackUrl: string | null;
+  tillNumber: string | null;
   encryptedSecrets: string | null;
   isActive: boolean;
   updatedAt: string;
@@ -37,7 +41,7 @@ interface TenantIntegrationConfigRow {
 export async function getMpesaConfigSummary(organizationId: string): Promise<MpesaConfigSummary | null> {
   const { data } = await supabaseAdmin
     .from('TenantIntegrationConfig')
-    .select('businessShortCode, environment, callbackUrl, isActive, updatedAt')
+    .select('businessShortCode, environment, callbackUrl, tillNumber, isActive, updatedAt')
     .eq('organizationId', organizationId)
     .eq('integrationType', MPESA_TYPE)
     .maybeSingle();
@@ -48,6 +52,7 @@ export async function getMpesaConfigSummary(organizationId: string): Promise<Mpe
     businessShortCode: row.businessShortCode,
     environment: row.environment,
     callbackUrl: row.callbackUrl,
+    tillNumber: row.tillNumber ?? null,
     isActive: row.isActive,
     configuredAt: row.updatedAt,
   };
@@ -57,7 +62,7 @@ export async function getMpesaConfigSummary(organizationId: string): Promise<Mpe
 export async function getMpesaConfig(organizationId: string): Promise<MpesaFullConfig | null> {
   const { data } = await supabaseAdmin
     .from('TenantIntegrationConfig')
-    .select('businessShortCode, environment, callbackUrl, encryptedSecrets, isActive')
+    .select('businessShortCode, environment, callbackUrl, tillNumber, encryptedSecrets, isActive')
     .eq('organizationId', organizationId)
     .eq('integrationType', MPESA_TYPE)
     .maybeSingle();
@@ -74,6 +79,7 @@ export async function getMpesaConfig(organizationId: string): Promise<MpesaFullC
     businessShortCode: row.businessShortCode,
     environment: row.environment,
     callbackUrl: row.callbackUrl,
+    tillNumber: row.tillNumber ?? null,
   };
 }
 
@@ -98,6 +104,7 @@ export async function setMpesaConfig(
         businessShortCode: config.businessShortCode,
         environment: config.environment,
         callbackUrl: config.callbackUrl,
+        tillNumber: config.tillNumber || null,
         encryptedSecrets,
         isActive: true,
         configuredBy: configuredBy ?? null,

@@ -13,6 +13,8 @@ interface MpesaConfig {
   passkey: string;
   environment: 'sandbox' | 'production';
   callbackUrl: string;
+  /** Buy Goods: the till paid. The prompt is still signed with businessShortCode (the store number). */
+  tillNumber?: string | null;
 }
 
 interface StkPushRequest {
@@ -174,10 +176,10 @@ class MpesaClient {
         BusinessShortCode: this.config.businessShortCode,
         Password: password,
         Timestamp: timestamp,
-        TransactionType: 'CustomerPayBillOnline',
+        TransactionType: this.config.tillNumber ? 'CustomerBuyGoodsOnline' : 'CustomerPayBillOnline',
         Amount: amount,
         PartyA: phoneNumber,
-        PartyB: this.config.businessShortCode,
+        PartyB: this.config.tillNumber || this.config.businessShortCode,
         PhoneNumber: phoneNumber,
         CallBackURL: this.config.callbackUrl,
         AccountReference: accountReference,

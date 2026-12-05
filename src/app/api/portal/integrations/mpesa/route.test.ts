@@ -80,6 +80,18 @@ describe('POST /api/portal/integrations/mpesa', () => {
     expect(setMpesaConfigMock).toHaveBeenCalledWith('org-1', expect.objectContaining({ consumerKey: 'ck', businessShortCode: '174379' }), 'user-1');
   });
 
+  it('saves a till number for Buy Goods, and rejects one that is not digits', async () => {
+    assertFeatureEnabledMock.mockResolvedValue(null);
+    setMpesaConfigMock.mockResolvedValueOnce(undefined);
+    getMpesaConfigSummaryMock.mockResolvedValueOnce(null);
+    expect((await POST(makeRequest({ ...validBody, tillNumber: ' 5000001 ' }))).status).toBe(200);
+    expect(setMpesaConfigMock).toHaveBeenCalledWith('org-1', expect.objectContaining({ tillNumber: '5000001' }), 'user-1');
+
+    setMpesaConfigMock.mockClear();
+    expect((await POST(makeRequest({ ...validBody, tillNumber: 'till-1' }))).status).toBe(400);
+    expect(setMpesaConfigMock).not.toHaveBeenCalled();
+  });
+
   it('rejects a missing required field', async () => {
     assertFeatureEnabledMock.mockResolvedValueOnce(null);
     const { consumerKey: _omit, ...incomplete } = validBody;

@@ -377,8 +377,10 @@ export default function PortalSettingsPage() {
   const [mpesaBusy, setMpesaBusy] = useState(false);
   const [mpesaForm, setMpesaForm] = useState({
     consumerKey: '', consumerSecret: '', businessShortCode: '', passkey: '',
-    environment: 'sandbox' as 'sandbox' | 'production', callbackUrl: '',
+    environment: 'sandbox' as 'sandbox' | 'production', callbackUrl: '', tillNumber: '',
   });
+  // Paybill: one number. Till (Buy Goods): the store number the passkey belongs to, plus the till paid.
+  const [mpesaAccountType, setMpesaAccountType] = useState<'paybill' | 'till'>('paybill');
 
   useEffect(() => {
     if (activeTab !== 'integrations' || !token) return;
@@ -392,10 +394,10 @@ export default function PortalSettingsPage() {
   const handleSaveMpesaConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setMpesaBusy(true);
-    const res = await setMpesaConfig(token, mpesaForm);
+    const res = await setMpesaConfig(token, { ...mpesaForm, tillNumber: mpesaAccountType === 'till' ? mpesaForm.tillNumber : '' });
     if (res.success) {
       setMpesaConfigState(res.data ?? null);
-      setMpesaForm({ consumerKey: '', consumerSecret: '', businessShortCode: '', passkey: '', environment: 'sandbox', callbackUrl: '' });
+      setMpesaForm({ consumerKey: '', consumerSecret: '', businessShortCode: '', passkey: '', environment: 'sandbox', callbackUrl: '', tillNumber: '' });
       toast.success('M-Pesa credentials saved');
     } else {
       toast.error(res.error || 'Failed to save M-Pesa credentials');
@@ -1521,7 +1523,9 @@ export default function PortalSettingsPage() {
                     <div className="rounded-lg border border-[hsl(var(--border))] p-4 flex items-center justify-between">
                       <div>
                         <p className="text-sm font-medium text-gray-900 dark:text-white">
-                          Shortcode {mpesaConfig.businessShortCode} · {mpesaConfig.environment}
+                          {mpesaConfig.tillNumber
+                            ? `Till ${mpesaConfig.tillNumber} (store ${mpesaConfig.businessShortCode})`
+                            : `Paybill ${mpesaConfig.businessShortCode}`} · {mpesaConfig.environment}
                         </p>
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                           Configured {new Date(mpesaConfig.configuredAt).toLocaleDateString()} — credentials are encrypted and never shown again
@@ -1537,6 +1541,33 @@ export default function PortalSettingsPage() {
 
                 {!mpesaConfig && (
                   <form onSubmit={handleSaveMpesaConfig} className="space-y-4 max-w-lg">
+                    <div>
+                      <Label>How do customers pay you? *</Label>
+                      <div className="mt-1 flex gap-2">
+                        <Button type="button" size="sm" variant={mpesaAccountType === 'paybill' ? 'default' : 'outline'} onClick={() => setMpesaAccountType('paybill')}>Paybill</Button>
+                        <Button type="button" size="sm" variant={mpesaAccountType === 'till' ? 'default' : 'outline'} onClick={() => setMpesaAccountType('till')}>Till (Buy Goods)</Button>
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        {mpesaAccountType === 'paybill'
+                          ? 'Customers pay with a business number and an account number.'
+                          : 'Customers pay with a till number only. Safaricom also gives every till a store number (head office number); the Daraja keys and passkey belong to that store number.'}
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <Label>{mpesaAccountType === 'paybill' ? 'Paybill number *' : 'Store number *'}</Label>
+                        <Input value={mpesaForm.businessShortCode} onChange={(e) => setMpesaForm((f) => ({ ...f, businessShortCode: e.target.value.replace(/\D/g, '') }))} inputMode="numeric" required />
+                      </div>
+                      {mpesaAccountType === 'till' && (
+                        <div>
+                          <Label>Till number *</Label>
+                          <Input value={mpesaForm.tillNumber} onChange={(e) => setMpesaForm((f) => ({ ...f, tillNumber: e.target.value.replace(/\D/g, '') }))} inputMode="numeric" required />
+                        </div>
+                      )}
+                    </div>
+                    {mpesaAccountType === 'till' && (
+                      <p className="text-xs text-gray-500 dark:text-gray-400 -mt-2">If Safaricom gave you only one number, enter it in both boxes.</p>
+                    )}
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <Label>Consumer Key *</Label>
@@ -1547,15 +1578,10 @@ export default function PortalSettingsPage() {
                         <Input type="password" value={mpesaForm.consumerSecret} onChange={(e) => setMpesaForm((f) => ({ ...f, consumerSecret: e.target.value }))} required />
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label>Business Shortcode *</Label>
-                        <Input value={mpesaForm.businessShortCode} onChange={(e) => setMpesaForm((f) => ({ ...f, businessShortCode: e.target.value }))} placeholder="174379" required />
-                      </div>
-                      <div>
-                        <Label>Passkey *</Label>
-                        <Input type="password" value={mpesaForm.passkey} onChange={(e) => setMpesaForm((f) => ({ ...f, passkey: e.target.value }))} required />
-                      </div>
+                    <div>
+                      <Label>Passkey *</Label>
+                      <Input type="password" value={mpesaForm.passkey} onChange={(e) => setMpesaForm((f) => ({ ...f, passkey: e.target.value }))} required />
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">The keys are on your app at developer.safaricom.co.ke after going live; Safaricom emails the Lipa Na M-Pesa Online passkey.</p>
                     </div>
                     <div>
                       <div>

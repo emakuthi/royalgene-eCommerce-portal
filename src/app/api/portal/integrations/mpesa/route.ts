@@ -42,11 +42,16 @@ export async function POST(request: NextRequest) {
   if (environment !== 'sandbox' && environment !== 'production') {
     return jsonResponse({ success: false, error: "environment must be 'sandbox' or 'production'" }, 400);
   }
+  // Buy Goods: the till paid under the store number. Blank = Paybill.
+  const tillNumber = String(body?.tillNumber ?? '').trim() || null;
+  if (tillNumber && !/^\d{5,8}$/.test(tillNumber)) {
+    return jsonResponse({ success: false, error: 'The till number should be 5 to 8 digits.' }, 400);
+  }
 
   try {
     await setMpesaConfig(
       auth.organizationId,
-      { consumerKey, consumerSecret, businessShortCode, passkey, environment, callbackUrl },
+      { consumerKey, consumerSecret, businessShortCode, passkey, environment, callbackUrl, tillNumber },
       auth.userId,
     );
   } catch (err) {
