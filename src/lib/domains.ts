@@ -14,6 +14,35 @@ export interface DomainInstructions {
   verification: { type: string; domain: string; value: string }[];
 }
 
+// Suffixes under which people buy a name two labels deep (myshop.co.ke). Anything
+// else is taken as one label deep (myshop.com).
+const TWO_LABEL_SUFFIXES = new Set([
+  'co.ke', 'or.ke', 'ac.ke', 'go.ke', 'ne.ke', 'me.ke', 'sc.ke', 'info.ke', 'mobi.ke',
+  'co.tz', 'or.tz', 'ac.tz', 'go.tz', 'ne.tz',
+  'co.ug', 'or.ug', 'ac.ug', 'go.ug', 'ne.ug',
+  'co.rw', 'ac.rw', 'gov.rw',
+  'com.ng', 'org.ng', 'co.za', 'org.za', 'com.gh', 'com.et',
+  'co.uk', 'org.uk', 'com.au', 'co.in',
+]);
+
+/**
+ * The name to put in a DNS record for this domain at its registrar: "@" for
+ * the domain itself (myshop.co.ke), the part in front of it for a sub-address
+ * (shop.myshop.co.ke → "shop").
+ */
+export function dnsRecordName(domain: string): string {
+  const labels = domain.toLowerCase().replace(/\.$/, '').split('.');
+  const suffixLabels = TWO_LABEL_SUFFIXES.has(labels.slice(-2).join('.')) ? 2 : 1;
+  const sub = labels.slice(0, Math.max(0, labels.length - suffixLabels - 1));
+  return sub.length ? sub.join('.') : '@';
+}
+
+/** The record name for the www. version of a domain: "www" or "www.shop". */
+export function wwwRecordName(domain: string): string {
+  const name = dnsRecordName(domain);
+  return name === '@' ? 'www' : `www.${name}`;
+}
+
 export interface DomainState {
   domain: string | null;
   status: 'pending' | 'verified' | 'misconfigured' | null;

@@ -6,6 +6,7 @@ import { isPlatformMpesaFor } from '@/lib/platform-mpesa.server';
 import { mergeProfile, starterProfile, validateStoreProfile, withDefaults, type StoreProfile } from '@/lib/online-store-profile';
 import { isMpesaEnabled } from '@/lib/mpesa-payments.server';
 import { checkDomain, SERVER_IP } from '@/lib/domains.server';
+import { dnsRecordName, wwwRecordName } from '@/lib/domains';
 
 /**
  * A workspace's online store: the website the storefront (royalgene-eCommerce)
@@ -91,7 +92,11 @@ export interface OnlineStore {
    * The VPS then issues its certificate within minutes (scripts/vps/custom-domains.sh).
    */
   domainSetup: {
+    /** The A record's name at the registrar: "@" for the domain itself, "shop" for shop.myshop.co.ke. */
+    aName: string;
     aRecord: string;
+    /** The www. record's name: "www", or "www.shop" for a sub-address. */
+    wwwName: string;
     wwwCname: string;
     connected: boolean;
     /** Where public DNS sends the domain while it isn't connected. */
@@ -201,7 +206,9 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
     domain: org.storeDomain,
     domainSetup: org.storeDomain
       ? {
+          aName: dnsRecordName(org.storeDomain),
           aRecord: SERVER_IP,
+          wwwName: wwwRecordName(org.storeDomain),
           wwwCname: org.storeDomain,
           connected: Boolean(domainCheck?.reaches),
           pointsTo: domainCheck?.reaches ? [] : (domainCheck?.addresses ?? []),

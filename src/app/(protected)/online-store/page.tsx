@@ -20,7 +20,7 @@ interface OnlineStore {
   enabled: boolean;
   storeAddress: string;
   domain: string | null;
-  domainSetup: { aRecord: string; wwwCname: string; connected: boolean; pointsTo: string[]; proxied: boolean } | null;
+  domainSetup: { aName: string; aRecord: string; wwwName: string; wwwCname: string; connected: boolean; pointsTo: string[]; proxied: boolean } | null;
   profile: StoreProfile;
   profileProblems: string[];
   whatsappNumber: string;
@@ -307,7 +307,7 @@ export default function OnlineStorePage() {
             </Field>
             <Field
               label="Your own domain (optional)"
-              hint="e.g. myshop.co.ke. Save, then add the DNS records shown below where you bought the domain."
+              hint="e.g. myshop.co.ke, or shop.myshop.co.ke to keep your current website. Save, then add the DNS records shown below where you bought the domain."
             >
               <Input
                 value={domain}
@@ -362,12 +362,12 @@ export default function OnlineStorePage() {
                   <tbody className="font-mono">
                     <tr>
                       <td className="pr-3">A</td>
-                      <td className="pr-3">@</td>
+                      <td className="pr-3">{store.domainSetup.aName}</td>
                       <td>{store.domainSetup.aRecord}</td>
                     </tr>
                     <tr>
                       <td className="pr-3">CNAME</td>
-                      <td className="pr-3">www</td>
+                      <td className="pr-3">{store.domainSetup.wwwName}</td>
                       <td>{store.domainSetup.wwwCname}</td>
                     </tr>
                   </tbody>
@@ -377,7 +377,15 @@ export default function OnlineStorePage() {
                   only&quot; (grey cloud) and ignore Cloudflare&apos;s suggestion
                   to turn the proxy on. Don&apos;t change MX records, so your
                   email keeps working.
+                  {store.domainSetup.aName !== "@" &&
+                    " Your main website's @ and www records stay as they are."}
                 </p>
+                <Link
+                  href="/help#store-domain"
+                  className="text-xs text-[hsl(var(--primary))] hover:underline"
+                >
+                  Step-by-step guide
+                </Link>
               </div>
             )}
             {store.onlineOrdersShopId === null && (
