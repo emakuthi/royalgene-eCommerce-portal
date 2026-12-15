@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -50,7 +51,7 @@ import {
   type PaymentMethod,
   type PublicPlan,
 } from '@/lib/billing';
-import { getDomainState, removeDomain, setDomain, type DomainState } from '@/lib/domains';
+import { dnsRecordName, getDomainState, removeDomain, setDomain, type DomainState } from '@/lib/domains';
 import type { Organization } from '@/lib/types';
 import { PlanBadge } from '@/components/entitlements/PlanBadge';
 import { SubscriptionStatusBadge } from '@/components/entitlements/SubscriptionStatusBadge';
@@ -256,6 +257,7 @@ export default function PortalSettingsPage() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('tab') === 'billing') setActiveTab('billing');
     if (params.get('tab') === 'business') setActiveTab('business');
+    if (params.get('tab') === 'domain') setActiveTab('domain');
     const reference = params.get('reference');
     if (reference && token) {
       const cancelled = params.get('checkout') === 'cancelled';
@@ -1470,12 +1472,19 @@ export default function PortalSettingsPage() {
                   <div className="rounded-lg border border-[hsl(var(--border))] p-4 space-y-3 text-sm">
                     <p className="font-medium text-gray-900 dark:text-white">DNS setup</p>
                     <p className="text-gray-500 dark:text-gray-400">
-                      At your domain registrar, add one of the following (subdomain like <code>shop.yourdomain.com</code> → CNAME; root domain like <code>yourdomain.com</code> → A record):
+                      Where you bought the domain, add this record. If one with the same name is already there, edit it instead.
                     </p>
                     <div className="font-mono text-xs bg-gray-50 dark:bg-gray-800 rounded p-3 space-y-1">
-                      <p>CNAME → {domainState.instructions.cnameTarget}</p>
-                      <p>A → {domainState.instructions.aRecordTarget}</p>
+                      {dnsRecordName(domainState.domain) === '@' ? (
+                        <p>Type A · Name @ · Value {domainState.instructions.aRecordTarget}</p>
+                      ) : (
+                        <p>Type CNAME · Name {dnsRecordName(domainState.domain)} · Value {domainState.instructions.cnameTarget}</p>
+                      )}
                     </div>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      On Cloudflare, set it to &quot;DNS only&quot; (grey cloud). Don&apos;t change MX records, so your email keeps working.{' '}
+                      <Link href="/help#portal-domain" className="text-[hsl(var(--primary))] hover:underline">Step-by-step guide</Link>
+                    </p>
                     {domainState.instructions.verification.length > 0 && (
                       <>
                         <p className="text-gray-500 dark:text-gray-400">Also add this TXT record to prove ownership:</p>

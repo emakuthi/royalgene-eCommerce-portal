@@ -39,6 +39,7 @@ import {
   ShieldCheck,
   BookUser,
   ScanLine,
+  LifeBuoy,
 } from 'lucide-react';
 import { getDriveStatus } from '@/lib/receipts';
 import { usePortalStore } from '@/lib/store';
@@ -597,6 +598,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
         { label: 'Alerts',          href: '/alerts',      icon: <Bell className="h-5 w-5" />, badge: alertsCount },
         { label: 'Activity',        href: '/activity',    icon: <Activity className="h-5 w-5" /> },
         { label: 'Settings',        href: '/settings',    icon: <Settings className="h-5 w-5" /> },
+        { label: 'Help',            href: '/help',        icon: <LifeBuoy className="h-5 w-5" /> },
       ];
 
   const isActive = (href: string) => {
