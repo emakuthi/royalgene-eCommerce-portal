@@ -3,6 +3,7 @@ import { jsonResponse, optionsResponse } from '@/lib/apiResponse';
 import logger from '@/lib/logger';
 import { getSelfSignupEnabled } from '@/lib/platform-settings.server';
 import { provisionWorkspace, SignupError } from '@/lib/signup.server';
+import { recordFailure, signupRules, throttledResponse } from '@/lib/auth-throttle.server';
 
 // POST /api/auth/signup — self-serve tenant onboarding.
 // Creates an Organization, its first admin User, a default Shop + PortalUser
@@ -26,6 +27,11 @@ export async function POST(request: NextRequest) {
     if (!orgName || !name || !email || !password) {
       return jsonResponse({ success: false, error: 'orgName, name, email and password are required' }, 400);
     }
+
+    // Every attempt counts, so one address can't mass-create workspaces.
+    const throttle = signupRules(request);
+    const locked = (await throttledResponse(throttle)) ?? (await recordFailure(throttle));
+    if (locked) return locked;
 
     const businessType = typeof body.businessType === 'string' ? body.businessType : undefined;
     const result = await provisionWorkspace({ orgName, name, email, password, requestedSlug, businessType });

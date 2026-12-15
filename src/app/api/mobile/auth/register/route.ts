@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { jsonResponse } from '@/lib/apiResponse';
 import { deviceInfoFromBody, registerDevice } from '@/lib/device-registry.server';
 import { isValidEmail, normalizeEmail } from '@/lib/email-validation';
+import { inviteRules, recordFailure, throttledResponse } from '@/lib/auth-throttle.server';
 
 /**
  * POST /api/mobile/auth/register
@@ -50,6 +51,10 @@ export async function POST(request: NextRequest) {
       }, 400);
     }
 
+    const throttle = inviteRules(request);
+    const locked = await throttledResponse(throttle);
+    if (locked) return locked;
+
     // Validate invitation code – it's the source of truth for which
     // organization (and shop) this registration joins. There is no
     // single-tenant "any active shop" fallback anymore: an invitation code
@@ -62,7 +67,7 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (!invRow) {
-      return jsonResponse({
+      return (await recordFailure(throttle)) ?? jsonResponse({
         success: false,
         error: 'Invalid invitation code',
         code: 'INVALID_INVITATION',

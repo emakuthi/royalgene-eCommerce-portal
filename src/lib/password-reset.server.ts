@@ -2,6 +2,7 @@ import 'server-only';
 import { randomInt, createHash } from 'node:crypto';
 import { supabaseAdmin } from './supabase-client';
 import { hashPassword } from './auth.server';
+import { clearThrottle, loginAccountKey } from './auth-throttle.server';
 import { sendPasswordResetEmail } from './email/password-reset-email';
 import logger from './logger';
 
@@ -140,6 +141,9 @@ export async function resetPasswordWithCode(
     .update({ consumedAt: now })
     .eq('userId', user.id)
     .is('consumedAt', null);
+
+  // A new password ends any sign-in lockout on the old one.
+  await clearThrottle(loginAccountKey(email));
 
   logger.info('[password-reset] password reset', { userId: user.id });
   return { ok: true };

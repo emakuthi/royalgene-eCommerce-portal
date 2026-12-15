@@ -6,6 +6,7 @@ import { jsonResponse } from '@/lib/apiResponse';
 import { buildMobileAuthResponse } from '@/lib/mobile-auth-response.server';
 import { deviceInfoFromBody } from '@/lib/device-registry.server';
 import { trackActivity, extractClientIp, detectDeviceType } from '@/lib/activity-tracker';
+import { clearThrottle, loginAccountKey, loginRules, recordFailure, throttledResponse } from '@/lib/auth-throttle.server';
 
 /**
  * POST /api/mobile/auth/login
@@ -31,6 +32,10 @@ export async function POST(request: NextRequest) {
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
+    const throttle = loginRules(normalizedEmail, request);
+    const locked = await throttledResponse(throttle);
+    if (locked) return locked;
+
     const { data: candidates, error: userError } = await supabaseAdmin
       .from('User')
       .select('*')
@@ -63,8 +68,9 @@ export async function POST(request: NextRequest) {
         status: 'failure', errorMessage: 'Invalid credentials',
         details: device ? { deviceName: device.deviceName, platform: device.platform } : undefined,
       });
-      return jsonResponse({ success: false, error: 'Invalid credentials', code: 'INVALID_CREDENTIALS' }, 401);
+      return (await recordFailure(throttle)) ?? jsonResponse({ success: false, error: 'Invalid credentials', code: 'INVALID_CREDENTIALS' }, 401);
     }
+    await clearThrottle(loginAccountKey(normalizedEmail));
 
     if (matched.length > 1) {
       const orgIds = [...new Set(matched.map((u) => u.organizationId).filter((v): v is string => typeof v === 'string'))];

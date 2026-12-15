@@ -7,6 +7,7 @@ import type { User } from '@/lib/types';
 import { jsonResponse, optionsResponse } from '@/lib/apiResponse';
 import { isRootDomainHost } from '@/lib/tenant';
 import { getOrgUrlFor } from '@/lib/urls';
+import { clearThrottle, loginAccountKey, loginRules, recordFailure, throttledResponse } from '@/lib/auth-throttle.server';
 
 export async function POST(request: NextRequest) {
   const startTime = Date.now();
@@ -14,6 +15,13 @@ export async function POST(request: NextRequest) {
   try {
     const { email, password } = await request.json();
     logger.info('Portal login attempt', { email, endpoint: '/api/portal/auth/login', method: 'POST' });
+    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
+      return jsonResponse({ success: false, error: 'Email and password are required' }, 400);
+    }
+
+    const throttle = loginRules(email, request);
+    const locked = await throttledResponse(throttle);
+    if (locked) return locked;
 
     // User.email is unique per-organization (not globally), so login must be
     // scoped to the tenant resolved by middleware from the request subdomain
@@ -43,8 +51,9 @@ export async function POST(request: NextRequest) {
 
     if (!user) {
       logger.warn('Portal login failed: no account / bad password', { email, endpoint: '/api/portal/auth/login' });
-      return jsonResponse({ success: false, error: 'Invalid credentials' }, 401);
+      return (await recordFailure(throttle)) ?? jsonResponse({ success: false, error: 'Invalid credentials' }, 401);
     }
+    await clearThrottle(loginAccountKey(email));
 
     // Check if user is portal_user or admin
     if (user.role !== 'portal_user' && user.role !== 'admin' && user.role !== 'super_admin') {

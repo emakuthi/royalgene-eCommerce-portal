@@ -5,6 +5,7 @@ import { getSelfSignupEnabled } from '@/lib/platform-settings.server';
 import { provisionWorkspace, SignupError } from '@/lib/signup.server';
 import { deviceInfoFromBody } from '@/lib/device-registry.server';
 import { trackActivity, extractClientIp, detectDeviceType } from '@/lib/activity-tracker';
+import { recordFailure, signupRules, throttledResponse } from '@/lib/auth-throttle.server';
 
 /**
  * POST /api/mobile/auth/signup
@@ -31,6 +32,11 @@ export async function POST(request: NextRequest) {
     if (!orgName || !name || !email || !password) {
       return jsonResponse({ success: false, error: 'orgName, name, email and password are required', code: 'VALIDATION_ERROR' }, 400);
     }
+
+    // Every attempt counts, so one address can't mass-create workspaces.
+    const throttle = signupRules(request);
+    const locked = (await throttledResponse(throttle)) ?? (await recordFailure(throttle));
+    if (locked) return locked;
 
     const device = deviceInfoFromBody(body as Record<string, unknown>);
     const businessType = typeof body.businessType === 'string' ? body.businessType : undefined;
