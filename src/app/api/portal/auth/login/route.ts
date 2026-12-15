@@ -7,6 +7,7 @@ import type { User } from '@/lib/types';
 import { jsonResponse, optionsResponse } from '@/lib/apiResponse';
 import { isRootDomainHost } from '@/lib/tenant';
 import { getOrgUrlFor } from '@/lib/urls';
+import { hasTwoFactor, signChallenge, twoFactorRequiredResponse } from '@/lib/two-factor.server';
 import { clearThrottle, loginAccountKey, loginRules, recordFailure, throttledResponse } from '@/lib/auth-throttle.server';
 
 export async function POST(request: NextRequest) {
@@ -60,6 +61,9 @@ export async function POST(request: NextRequest) {
       logger.warn('Portal login failed: invalid role', { email, role: user.role, endpoint: '/api/portal/auth/login' });
       return jsonResponse({ success: false, error: 'Invalid credentials' }, 401);
     }
+
+    // Right password, but the authenticator-app code comes first (two-factor.server.ts).
+    if (hasTwoFactor(user)) return twoFactorRequiredResponse(signChallenge(user.id, 'portal'));
 
     // Get portal user details if portal_user role
     let portalUser = null;

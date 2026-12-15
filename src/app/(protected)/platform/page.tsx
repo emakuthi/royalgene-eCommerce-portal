@@ -50,6 +50,7 @@ import { TenantUsagePanel } from './tenant-usage-panel';
 import { WhatsappPanel } from './whatsapp-panel';
 import { AddonPricePanel } from './addon-price-panel';
 import { MpesaPaymentsPanel } from './mpesa-payments-panel';
+import { TwoFactorPanel } from './two-factor-panel';
 import type { DomainState } from '@/lib/domains';
 import type { Organization, PlatformPlan } from '@/lib/types';
 
@@ -829,6 +830,9 @@ function PlatformAdminConsole() {
               </div>
             </div>
           </div>
+        </Section>
+        <Section title="Two-step sign-in" description="Protects this platform account: after the password, sign-in also asks for a code from an authenticator app on your phone.">
+          <TwoFactorPanel token={token} />
         </Section>
         <Section title="WhatsApp" description="The WhatsApp Business account owners' daily reports are sent from. Fill this in when the provider gives you the number.">
           <WhatsappPanel token={token} />
