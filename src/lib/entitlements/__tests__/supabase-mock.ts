@@ -14,6 +14,10 @@ function isSameIdentity(a: Record<string, unknown>, b: Record<string, unknown>):
   if ('organizationId' in b && 'code' in b) {
     return a.organizationId === b.organizationId && a.code === b.code;
   }
+  if ('organizationId' in b && 'slug' in b) {
+    // ProductCategory: unique per workspace and slug.
+    return a.organizationId === b.organizationId && a.slug === b.slug;
+  }
   if ('organizationId' in b && !('id' in b)) {
     // Tables keyed by the workspace alone (StoreAddon).
     return a.organizationId === b.organizationId;
@@ -24,6 +28,7 @@ function isSameIdentity(a: Record<string, unknown>, b: Record<string, unknown>):
 /**
  * A minimal stand-in for supabaseAdmin's chainable query builder. Supports
  * select/eq/gt/gte/lt/in/is/not/order/limit filters, insert/update/upsert/delete writes
+ * (upsert honours ignoreDuplicates)
  * (persisted back into the shared `tables` object so a later .from() call in
  * the same test sees the effect), and both terminal-method
  * (.maybeSingle()/.single()) and direct-await (.then()) resolution styles,
@@ -35,6 +40,7 @@ export function createSupabaseMock(tables: MockTables) {
     let mode: 'select' | 'insert' | 'update' | 'upsert' | 'delete' = 'select';
     let writePatch: Record<string, unknown> | null = null;
     let writeRows: Record<string, unknown>[] | null = null;
+    let ignoreDuplicates = false;
     let committed = false;
 
     function commit() {
@@ -49,7 +55,9 @@ export function createSupabaseMock(tables: MockTables) {
         const next = [...current];
         for (const newRow of writeRows) {
           const idx = next.findIndex((existing) => isSameIdentity(existing, newRow));
-          if (idx >= 0) next[idx] = { ...next[idx], ...newRow };
+          if (idx >= 0) {
+            if (!ignoreDuplicates) next[idx] = { ...next[idx], ...newRow };
+          }
           else next.push(newRow);
         }
         tables[table] = next;
@@ -133,9 +141,10 @@ export function createSupabaseMock(tables: MockTables) {
         writePatch = patch;
         return builder;
       }),
-      upsert: vi.fn((newRows: Record<string, unknown>[]) => {
+      upsert: vi.fn((newRows: Record<string, unknown>[], opts?: { ignoreDuplicates?: boolean }) => {
         mode = 'upsert';
         writeRows = newRows;
+        ignoreDuplicates = Boolean(opts?.ignoreDuplicates);
         return builder;
       }),
       delete: vi.fn(() => {
