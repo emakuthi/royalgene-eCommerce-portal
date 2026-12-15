@@ -4,7 +4,7 @@ import logger from '@/lib/logger';
 import bcrypt from 'bcryptjs';
 import { jsonResponse } from '@/lib/apiResponse';
 import { buildMobileAuthResponse } from '@/lib/mobile-auth-response.server';
-import { deviceInfoFromBody } from '@/lib/device-registry.server';
+import { deviceInfoFromBody, type DeviceInfo } from '@/lib/device-registry.server';
 import { trackActivity, extractClientIp, detectDeviceType } from '@/lib/activity-tracker';
 import { twoFactorRequiredResponse } from '@/lib/two-factor.server';
 import { clearThrottle, loginAccountKey, loginRules, recordFailure, throttledResponse } from '@/lib/auth-throttle.server';
@@ -17,6 +17,21 @@ import { clearThrottle, loginAccountKey, loginRules, recordFailure, throttledRes
  * app posts here on the shared root host and the response tells it which
  * workspace to point itself at.
  */
+/** First Android build whose login screen shows a 429's message (app PR #137). */
+const FIRST_BUILD_SHOWING_429 = 419;
+
+/**
+ * Android builds before 419 show "Login failed (429)" for a lockout but print
+ * the server's text for a 403, so they get the same body as a 403 and the user
+ * still learns how long to wait. Drop once 419+ is the oldest build in use.
+ */
+function forOldApp(response: Response, device: DeviceInfo | undefined): Response {
+  if (device?.platform === 'ios') return response;
+  const build = Number(/^\d+\.\d+\.(\d+)$/.exec(device?.appVersion ?? '')?.[1] ?? 0);
+  if (build >= FIRST_BUILD_SHOWING_429) return response;
+  return new Response(response.body, { status: 403, headers: response.headers });
+}
+
 export async function POST(request: NextRequest) {
   const startTime = Date.now();
 
@@ -35,7 +50,7 @@ export async function POST(request: NextRequest) {
     const normalizedEmail = String(email).trim().toLowerCase();
     const throttle = loginRules(normalizedEmail, request);
     const locked = await throttledResponse(throttle);
-    if (locked) return locked;
+    if (locked) return forOldApp(locked, device);
 
     const { data: candidates, error: userError } = await supabaseAdmin
       .from('User')
@@ -69,7 +84,9 @@ export async function POST(request: NextRequest) {
         status: 'failure', errorMessage: 'Invalid credentials',
         details: device ? { deviceName: device.deviceName, platform: device.platform } : undefined,
       });
-      return (await recordFailure(throttle)) ?? jsonResponse({ success: false, error: 'Invalid credentials', code: 'INVALID_CREDENTIALS' }, 401);
+      const lockedNow = await recordFailure(throttle);
+      if (lockedNow) return forOldApp(lockedNow, device);
+      return jsonResponse({ success: false, error: 'Invalid credentials', code: 'INVALID_CREDENTIALS' }, 401);
     }
     await clearThrottle(loginAccountKey(normalizedEmail));
 
