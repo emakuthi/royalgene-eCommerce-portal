@@ -6,6 +6,7 @@ import { jsonResponse } from '@/lib/apiResponse';
 import { buildMobileAuthResponse } from '@/lib/mobile-auth-response.server';
 import { deviceInfoFromBody } from '@/lib/device-registry.server';
 import { trackActivity, extractClientIp, detectDeviceType } from '@/lib/activity-tracker';
+import { twoFactorRequiredResponse } from '@/lib/two-factor.server';
 import { clearThrottle, loginAccountKey, loginRules, recordFailure, throttledResponse } from '@/lib/auth-throttle.server';
 
 /**
@@ -88,6 +89,7 @@ export async function POST(request: NextRequest) {
 
     const result = await buildMobileAuthResponse(user.id, device);
     if (!result.ok) {
+      if (result.challenge) return twoFactorRequiredResponse(result.challenge);
       void trackActivity({
         userId: user.id, userEmail: user.email, userRole: user.role, organizationId: user.organizationId,
         action: 'auth.login_failed', category: 'auth', source: 'mobile',

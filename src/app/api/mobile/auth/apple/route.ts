@@ -5,6 +5,7 @@ import { findOrProvisionUserForAppleIdentity } from '@/lib/social-auth-provision
 import { buildMobileAuthResponse } from '@/lib/mobile-auth-response.server';
 import { deviceInfoFromBody } from '@/lib/device-registry.server';
 import { trackActivity, extractClientIp, detectDeviceType } from '@/lib/activity-tracker';
+import { twoFactorRequiredResponse } from '@/lib/two-factor.server';
 import logger from '@/lib/logger';
 
 /**
@@ -56,6 +57,7 @@ export async function POST(request: NextRequest) {
     const device = deviceInfoFromBody(body);
     const result = await buildMobileAuthResponse(userId, device);
     if (!result.ok) {
+      if (result.challenge) return twoFactorRequiredResponse(result.challenge);
       return jsonResponse({ success: false, error: result.error, code: 'FORBIDDEN' }, 403);
     }
 

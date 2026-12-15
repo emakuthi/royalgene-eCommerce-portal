@@ -23,6 +23,7 @@ const TENANT_OPTIONAL_PATHS = [
   '/api/mobile/auth/google',
   '/api/mobile/auth/apple',
   '/api/mobile/auth/facebook',
+  '/api/mobile/auth/2fa',
   '/api/auth/signup-status',
   '/api/auth/check-slug',
   '/api/auth/verify-email',

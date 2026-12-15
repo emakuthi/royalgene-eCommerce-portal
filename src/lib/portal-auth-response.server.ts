@@ -1,6 +1,7 @@
 import 'server-only';
 import { supabaseAdmin } from './supabase-client';
 import { signAuthToken } from './auth.server';
+import { hasTwoFactor, signChallenge } from './two-factor.server';
 
 export interface PortalAuthPayload {
   token: string;
@@ -24,12 +25,20 @@ export interface PortalAuthPayload {
  * caller needs the resolved org's slug to redirect the browser to it via
  * /session-bridge, exactly like signup already does.
  */
-export async function buildPortalAuthResponse(userId: string): Promise<{ ok: true; data: PortalAuthPayload } | { ok: false; error: string; status: number }> {
+export async function buildPortalAuthResponse(
+  userId: string,
+  opts?: { twoFactorPassed?: boolean },
+): Promise<{ ok: true; data: PortalAuthPayload } | { ok: false; error: string; status: number; challenge?: string }> {
   const { data: user, error: userError } = await supabaseAdmin.from('User').select('*').eq('id', userId).maybeSingle();
   if (userError || !user) return { ok: false, error: 'User not found', status: 401 };
 
   if (user.role !== 'portal_user' && user.role !== 'admin' && user.role !== 'super_admin') {
     return { ok: false, error: 'Invalid credentials', status: 401 };
+  }
+
+  // Authenticator-app code still to come: no session yet (see two-factor.server.ts).
+  if (hasTwoFactor(user) && !opts?.twoFactorPassed) {
+    return { ok: false, error: 'Enter the 6-digit code from your authenticator app.', status: 403, challenge: signChallenge(user.id, 'portal') };
   }
 
   let portalUser: Record<string, unknown> | null = null;

@@ -4,6 +4,7 @@ import { supabaseAdmin } from './supabase-client';
 import { signAuthToken } from './auth.server';
 import { registerDevice, type DeviceInfo } from './device-registry.server';
 import { getAllowAllMobileLogins } from './platform-settings.server';
+import { hasTwoFactor, signChallenge } from './two-factor.server';
 
 function formatShop(s: Record<string, unknown>) {
   const phoneVal = s['phone'];
@@ -53,7 +54,8 @@ export interface MobileAuthPayload {
 export async function buildMobileAuthResponse(
   userId: string,
   device?: DeviceInfo,
-): Promise<{ ok: true; data: MobileAuthPayload } | { ok: false; error: string }> {
+  opts?: { twoFactorPassed?: boolean },
+): Promise<{ ok: true; data: MobileAuthPayload } | { ok: false; error: string; challenge?: string }> {
   const { data: user, error: userError } = await supabaseAdmin.from('User').select('*').eq('id', userId).maybeSingle();
   if (userError || !user) return { ok: false, error: 'User not found' };
 
@@ -110,6 +112,11 @@ export async function buildMobileAuthResponse(
     if (status === 'suspended') {
       return { ok: false, error: 'This workspace is suspended. Contact support to reactivate it.' };
     }
+  }
+
+  // Authenticator-app code still to come: no session yet (see two-factor.server.ts).
+  if (hasTwoFactor(user) && !opts?.twoFactorPassed) {
+    return { ok: false, error: 'Enter the 6-digit code from your authenticator app.', challenge: signChallenge(user.id, 'mobile', device) };
   }
 
   const shopId = portalUser?.shopId ?? null;

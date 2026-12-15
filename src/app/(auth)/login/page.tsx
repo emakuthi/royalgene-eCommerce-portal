@@ -32,6 +32,15 @@ const FEATURES = [
 	{ icon: ShieldCheck, label: 'Secure Access', desc: 'Role-based access control for your team' },
 ];
 
+type SignInResponse = {
+	success: boolean;
+	error?: string;
+	code?: string;
+	challenge?: string;
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	data?: { redirectUrl?: string; user: any; token: string; portalUser?: any; shop?: any };
+};
+
 export default function PortalLoginPage() {
 	return (
 		<Suspense fallback={null}>
@@ -47,6 +56,9 @@ function PortalLoginPageInner() {
 	const { setCurrentShop, setCurrentPortalUser } = usePortalStore();
 	const [loading, setLoading] = useState(false);
 	const [formData, setFormData] = useState({ email: '', password: '' });
+	// Set when the account has an authenticator app: the password was right, the code comes next.
+	const [challenge, setChallenge] = useState<string | null>(null);
+	const [code, setCode] = useState('');
 	const { branding } = useBranding();
 
 	useEffect(() => {
@@ -65,26 +77,59 @@ function PortalLoginPageInner() {
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(formData),
 			});
-			const data = await response.json();
-			if (data.success && data.data.redirectUrl) {
-				// Account belongs to another workspace: continue on its own address.
-				toast.success('Welcome back! Opening your workspace…');
-				window.location.assign(data.data.redirectUrl);
+			const data: SignInResponse = await response.json();
+			if (data.code === 'TWO_FACTOR_REQUIRED' && data.challenge) {
+				setChallenge(data.challenge);
+				setCode('');
 				return;
 			}
-			if (data.success) {
-				setAuth(data.data.user, data.data.token);
-				if (data.data.portalUser) setCurrentPortalUser(data.data.portalUser);
-				if (data.data.shop) setCurrentShop(data.data.shop);
-				toast.success('Welcome back! Redirecting to dashboard…');
-				router.push('/dashboard');
-			} else {
-				toast.error(data.error || 'Login failed. Please check your credentials.');
-			}
+			finishSignIn(data);
 		} catch {
 			toast.error('An error occurred. Please try again.');
 		} finally {
 			setLoading(false);
+		}
+	};
+
+	const handleCodeSubmit = async (e: React.FormEvent) => {
+		e.preventDefault();
+		setLoading(true);
+		try {
+			const response = await fetch('/api/portal/auth/2fa', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ challenge, code }),
+			});
+			const data: SignInResponse = await response.json();
+			if (data.code === 'CHALLENGE_EXPIRED') {
+				setChallenge(null);
+				toast.error(data.error ?? 'Sign in again.');
+				return;
+			}
+			finishSignIn(data);
+		} catch {
+			toast.error('An error occurred. Please try again.');
+		} finally {
+			setLoading(false);
+		}
+	};
+
+	// Same success handling for the password step and the authenticator-code step.
+	const finishSignIn = (data: SignInResponse) => {
+		if (data.success && data.data?.redirectUrl) {
+			// Account belongs to another workspace: continue on its own address.
+			toast.success('Welcome back! Opening your workspace…');
+			window.location.assign(data.data.redirectUrl);
+			return;
+		}
+		if (data.success && data.data) {
+			setAuth(data.data.user, data.data.token);
+			if (data.data.portalUser) setCurrentPortalUser(data.data.portalUser);
+			if (data.data.shop) setCurrentShop(data.data.shop);
+			toast.success('Welcome back! Redirecting to dashboard…');
+			router.push('/dashboard');
+		} else {
+			toast.error(data.error || 'Login failed. Please check your credentials.');
 		}
 	};
 
@@ -168,6 +213,42 @@ function PortalLoginPageInner() {
 					</div>
 
 					{/* Form */}
+					{challenge ? (
+					<form onSubmit={handleCodeSubmit} className="space-y-5">
+						<div className="space-y-1.5">
+							<Label htmlFor="code" className="text-sm font-medium text-gray-700 dark:text-gray-300">
+								Code from your authenticator app
+							</Label>
+							<Input
+								id="code"
+								inputMode="numeric"
+								autoComplete="one-time-code"
+								autoFocus
+								required
+								maxLength={6}
+								placeholder="123456"
+								value={code}
+								onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+								disabled={loading}
+								className="h-11 tracking-widest bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 focus-visible:ring-purple-500"
+							/>
+						</div>
+						<Button
+							type="submit"
+							disabled={loading || code.length !== 6}
+							className="w-full h-11 bg-[hsl(var(--primary))] hover:brightness-90 text-white font-semibold text-sm rounded-lg transition-all duration-200 shadow-md hover:shadow-lg disabled:opacity-60"
+						>
+							{loading ? 'Checking…' : 'Verify'}
+						</Button>
+						<button
+							type="button"
+							onClick={() => setChallenge(null)}
+							className="w-full text-xs font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400"
+						>
+							Back to sign in
+						</button>
+					</form>
+					) : (
 					<form onSubmit={handleSubmit} className="space-y-5">
 						<div className="space-y-1.5">
 							<Label htmlFor="email" className="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -228,6 +309,7 @@ function PortalLoginPageInner() {
 							)}
 						</Button>
 					</form>
+					)}
 
 					{/* Social sign-in */}
 					<div className="mt-6">
