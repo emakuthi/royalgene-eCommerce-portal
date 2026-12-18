@@ -83,6 +83,9 @@ const READ_ONLY_ALLOWED_WRITES = [
   '/api/mobile/devices',
   '/api/mobile/crash-reports',
   '/api/mobile/activity',
+  // Opening the app and stopping reminder emails, so lapsed owners are still reachable.
+  '/api/mobile/presence',
+  '/api/reminders/unsubscribe',
   '/api/currency/convert',
 ];
 
