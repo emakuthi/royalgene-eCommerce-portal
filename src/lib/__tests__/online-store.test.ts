@@ -27,7 +27,7 @@ describe('store profile content (kept in step with the storefront)', () => {
       ...DEFAULT_STORE_PROFILE,
       business: { ...DEFAULT_STORE_PROFILE.business, phone: '+254 700 000 000' },
       content: { ...DEFAULT_STORE_PROFILE.content, description: 'Fresh fruit daily.', returnDays: 3 },
-      marketing: { googleAdsConversion: 'AW-123456789/AbCdEf', googleVerification: '' },
+      marketing: { ...DEFAULT_STORE_PROFILE.marketing, googleAdsConversion: 'AW-123456789/AbCdEf' },
     };
     const { content: _c, marketing: _m, ...fromOldApp } = { ...saved, business: { ...saved.business, name: 'Renamed' } };
     const { profile, errors } = validateStoreProfile(mergeProfile(saved, fromOldApp));
@@ -35,6 +35,22 @@ describe('store profile content (kept in step with the storefront)', () => {
     expect(profile.business.name).toBe('Renamed');
     expect(profile.content).toMatchObject({ description: 'Fresh fruit daily.', returnDays: 3 });
     expect(profile.marketing.googleAdsConversion).toBe('AW-123456789/AbCdEf');
+  });
+
+  it('takes add to cart and begin checkout conversions only from the same Ads account', async () => {
+    const { DEFAULT_STORE_PROFILE, validateStoreProfile } = await import('@/lib/online-store-profile');
+    const marketing = {
+      googleAdsConversion: 'AW-123456789/Order',
+      googleAdsAddToCart: 'AW-123456789/Cart',
+      googleAdsBeginCheckout: 'AW-123456789/Checkout',
+      googleVerification: '',
+    };
+    const base = { ...DEFAULT_STORE_PROFILE, business: { ...DEFAULT_STORE_PROFILE.business, phone: '+254 700 000 000' } };
+    const ok = validateStoreProfile({ ...base, marketing });
+    expect(ok.errors).toEqual([]);
+    expect(ok.profile.marketing).toEqual(marketing);
+    const mixed = validateStoreProfile({ ...base, marketing: { ...marketing, googleAdsAddToCart: 'AW-999999999/Cart' } });
+    expect(mixed.errors).toContain('All Google Ads conversions must be from the same account (the same AW-… number).');
   });
 
   it('keeps contact details out of the title and description', async () => {

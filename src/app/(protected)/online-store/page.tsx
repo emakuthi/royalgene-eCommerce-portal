@@ -646,6 +646,32 @@ export default function OnlineStorePage() {
               />
             </Field>
             <Field
+              label="Google Ads add to cart (optional)"
+              hint="Counts items added to the bag. Same AW-… account as above."
+            >
+              <Input
+                value={profile.marketing.googleAdsAddToCart}
+                maxLength={60}
+                placeholder="AW-…/…"
+                onChange={(e) =>
+                  set("marketing", "googleAdsAddToCart", e.target.value.trim())
+                }
+              />
+            </Field>
+            <Field
+              label="Google Ads begin checkout (optional)"
+              hint="Counts shoppers reaching checkout. Same AW-… account as above."
+            >
+              <Input
+                value={profile.marketing.googleAdsBeginCheckout}
+                maxLength={60}
+                placeholder="AW-…/…"
+                onChange={(e) =>
+                  set("marketing", "googleAdsBeginCheckout", e.target.value.trim())
+                }
+              />
+            </Field>
+            <Field
               label="Google Search Console code (optional)"
               hint="From Search Console's HTML tag method. Pasting the whole tag works too."
             >
