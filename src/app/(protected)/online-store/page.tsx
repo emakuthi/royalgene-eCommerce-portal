@@ -672,6 +672,19 @@ export default function OnlineStorePage() {
               />
             </Field>
             <Field
+              label="Google tag ID (optional)"
+              hint="Loads your own Google tag on every page, e.g. Analytics G-ABC123XYZ."
+            >
+              <Input
+                value={profile.marketing.googleTagId}
+                maxLength={30}
+                placeholder="G-…"
+                onChange={(e) =>
+                  set("marketing", "googleTagId", e.target.value.trim())
+                }
+              />
+            </Field>
+            <Field
               label="Google Search Console code (optional)"
               hint="From Search Console's HTML tag method. Pasting the whole tag works too."
             >

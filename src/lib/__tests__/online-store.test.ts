@@ -43,6 +43,7 @@ describe('store profile content (kept in step with the storefront)', () => {
       googleAdsConversion: 'AW-123456789/Order',
       googleAdsAddToCart: 'AW-123456789/Cart',
       googleAdsBeginCheckout: 'AW-123456789/Checkout',
+      googleTagId: 'G-ABC123XYZ',
       googleVerification: '',
     };
     const base = { ...DEFAULT_STORE_PROFILE, business: { ...DEFAULT_STORE_PROFILE.business, phone: '+254 700 000 000' } };
@@ -51,6 +52,8 @@ describe('store profile content (kept in step with the storefront)', () => {
     expect(ok.profile.marketing).toEqual(marketing);
     const mixed = validateStoreProfile({ ...base, marketing: { ...marketing, googleAdsAddToCart: 'AW-999999999/Cart' } });
     expect(mixed.errors).toContain('All Google Ads conversions must be from the same account (the same AW-… number).');
+    const badTag = validateStoreProfile({ ...base, marketing: { ...marketing, googleTagId: 'UA-1234-1' } });
+    expect(badTag.errors).toContain('Google tag ID must look like G-ABC123XYZ or AW-123456789.');
   });
 
   it('keeps contact details out of the title and description', async () => {
