@@ -51,6 +51,12 @@ export interface StoreProfile {
   marketing: {
     /** Google Ads "order placed" conversion, "AW-123456789/AbC-dEf"; empty = no Google Ads tag */
     googleAdsConversion: string;
+    /** Google Ads "add to cart" conversion in the same account; empty = not counted */
+    googleAdsAddToCart: string;
+    /** Google Ads "begin checkout" conversion in the same account; empty = not counted */
+    googleAdsBeginCheckout: string;
+    /** Extra Google tag loaded on every page: Analytics "G-…" or an Ads "AW-…" account; empty = none */
+    googleTagId: string;
     /** Google Search Console HTML-tag verification code */
     googleVerification: string;
   };
@@ -107,6 +113,9 @@ export const DEFAULT_STORE_PROFILE: StoreProfile = {
   },
   marketing: {
     googleAdsConversion: '',
+    googleAdsAddToCart: '',
+    googleAdsBeginCheckout: '',
+    googleTagId: '',
     googleVerification: '',
   },
 };
@@ -119,6 +128,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CONTACT_IN_TEXT = /[^\s@]+@[^\s@]+\.[a-z]{2,}|https?:\/\/|www\./i;
 const PHONE = /^\+?[0-9 ()-]{7,20}$/;
 const ADS_CONVERSION = /^AW-\d{6,15}\/[\w-]{4,40}$/;
+const GOOGLE_TAG = /^(G|AW|GT)-[A-Z0-9]{4,20}$/;
 const VERIFICATION = /^[\w-]{10,100}$/;
 
 /** The Search Console code, also when the whole <meta ... content="..."> tag is pasted */
@@ -207,6 +217,21 @@ export function validateStoreProfile(input: unknown): { profile: StoreProfile; e
   if (googleAdsConversion && !ADS_CONVERSION.test(googleAdsConversion)) {
     errors.push('Google Ads conversion must look like AW-123456789/AbCdEf.');
   }
+  const googleAdsAddToCart = text(marketing.googleAdsAddToCart, 60);
+  if (googleAdsAddToCart && !ADS_CONVERSION.test(googleAdsAddToCart)) {
+    errors.push('Add to cart conversion must look like AW-123456789/AbCdEf.');
+  }
+  const googleAdsBeginCheckout = text(marketing.googleAdsBeginCheckout, 60);
+  if (googleAdsBeginCheckout && !ADS_CONVERSION.test(googleAdsBeginCheckout)) {
+    errors.push('Begin checkout conversion must look like AW-123456789/AbCdEf.');
+  }
+  // The store loads one Google tag, so every conversion has to be in that one Ads account
+  const adsAccounts = new Set(
+    [googleAdsConversion, googleAdsAddToCart, googleAdsBeginCheckout].filter((c) => ADS_CONVERSION.test(c)).map((c) => c.split('/')[0]),
+  );
+  if (adsAccounts.size > 1) errors.push('All Google Ads conversions must be from the same account (the same AW-… number).');
+  const googleTagId = text(marketing.googleTagId, 30).toUpperCase();
+  if (googleTagId && !GOOGLE_TAG.test(googleTagId)) errors.push('Google tag ID must look like G-ABC123XYZ or AW-123456789.');
   const googleVerification = verificationCode(marketing.googleVerification);
   if (googleVerification && !VERIFICATION.test(googleVerification)) errors.push('Enter the Google verification code (the content="…" value).');
 
@@ -230,7 +255,7 @@ export function validateStoreProfile(input: unknown): { profile: StoreProfile; e
         storeType,
         returnDays: Number.isInteger(returnDays) ? returnDays : 0,
       },
-      marketing: { googleAdsConversion, googleVerification },
+      marketing: { googleAdsConversion, googleAdsAddToCart, googleAdsBeginCheckout, googleTagId, googleVerification },
     },
   };
 }
@@ -269,7 +294,7 @@ export function starterProfile(org: { name?: string | null; tagline?: string | n
     social: { instagram: '', facebook: '', tiktok: '' },
     delivery: { fromKES: DEFAULT_STORE_PROFILE.delivery.fromKES },
     content: { description: '', title: '', storeType: 'Store', returnDays: 0 },
-    marketing: { googleAdsConversion: '', googleVerification: '' },
+    marketing: { googleAdsConversion: '', googleAdsAddToCart: '', googleAdsBeginCheckout: '', googleTagId: '', googleVerification: '' },
   };
 }
 
