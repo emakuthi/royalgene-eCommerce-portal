@@ -56,6 +56,16 @@ describe('store profile content (kept in step with the storefront)', () => {
     expect(badTag.errors).toContain('Google tag ID must look like G-ABC123XYZ or AW-123456789.');
   });
 
+  it('a save from an app that knows fewer marketing fields keeps the newer ones', async () => {
+    const { DEFAULT_STORE_PROFILE, mergeProfile } = await import('@/lib/online-store-profile');
+    const saved = {
+      ...DEFAULT_STORE_PROFILE,
+      marketing: { ...DEFAULT_STORE_PROFILE.marketing, googleAdsConversion: 'AW-123456789/Order', googleAdsAddToCart: 'AW-123456789/Cart' },
+    };
+    const merged = mergeProfile(saved, { marketing: { googleAdsConversion: 'AW-123456789/Order2', googleVerification: '' } });
+    expect(merged.marketing).toMatchObject({ googleAdsConversion: 'AW-123456789/Order2', googleAdsAddToCart: 'AW-123456789/Cart' });
+  });
+
   it('keeps contact details out of the title and description', async () => {
     const { DEFAULT_STORE_PROFILE, validateStoreProfile } = await import('@/lib/online-store-profile');
     const withContent = (content: Record<string, unknown>) => ({

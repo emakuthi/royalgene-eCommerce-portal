@@ -81,6 +81,8 @@ export interface OnlineStoreAddonInfo {
 export interface OnlineStore {
   /** Whether the workspace's plan, the add-on or a platform switch lets the website go live. */
   allowed: boolean;
+  /** Paid for (the add-on outside its trial, the plan, or a platform switch): its own domain needs this. */
+  paid: boolean;
   addon: OnlineStoreAddonInfo;
   enabled: boolean;
   /** https://<slug>.store.royalgenegroup.co.ke — always works once the store is on. */
@@ -186,6 +188,7 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
   const details = (parseJson(detailsRow?.value) ?? {}) as { mpesa?: unknown; card?: unknown };
   return {
     allowed: access === 'exempt' || access === 'included' || access === 'addon',
+    paid: access === 'exempt' || access === 'included' || (access === 'addon' && !isAddonTrialing(addonRow)),
     addon: {
       access,
       onSale: Boolean(price),
@@ -318,7 +321,14 @@ export async function updateOnlineStore(orgId: string, patch: OnlineStorePatch):
   }
 
   const orgChanges: Record<string, unknown> = {};
-  if (patch.domain !== undefined) orgChanges.storeDomain = normalizeStoreDomain(patch.domain);
+  if (patch.domain !== undefined) {
+    const storeDomain = normalizeStoreDomain(patch.domain);
+    // Removing a domain is always fine; adding or changing one needs the store paid for
+    if (storeDomain && storeDomain !== current.domain && !current.paid) {
+      throw new OnlineStoreError('Pay for the online store to use your own domain.', 403);
+    }
+    orgChanges.storeDomain = storeDomain;
+  }
   if (patch.enabled !== undefined && patch.enabled !== current.enabled) {
     if (patch.enabled) {
       if (!current.allowed) {
