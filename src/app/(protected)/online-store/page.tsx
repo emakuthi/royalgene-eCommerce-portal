@@ -16,6 +16,7 @@ import StoreAddonPanel, { type StoreAddonInfo } from "./store-addon-panel";
 
 interface OnlineStore {
   allowed: boolean;
+  paid: boolean;
   addon: StoreAddonInfo;
   enabled: boolean;
   storeAddress: string;
@@ -307,11 +308,16 @@ export default function OnlineStorePage() {
             </Field>
             <Field
               label="Your own domain (optional)"
-              hint="e.g. myshop.co.ke, or shop.myshop.co.ke to keep your current website. Save, then add the DNS records shown below where you bought the domain."
+              hint={
+                store.paid || store.domain
+                  ? "e.g. myshop.co.ke, or shop.myshop.co.ke to keep your current website. Save, then add the DNS records shown below where you bought the domain."
+                  : "Available once you've paid for the online store."
+              }
             >
               <Input
                 value={domain}
                 placeholder="myshop.co.ke"
+                disabled={!store.paid && !store.domain}
                 onChange={(e) => setDomain(e.target.value)}
               />
             </Field>

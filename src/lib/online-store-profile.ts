@@ -300,11 +300,16 @@ export function starterProfile(org: { name?: string | null; tagline?: string | n
 
 /**
  * A profile change from an older client (one that doesn't know about every
- * section) keeps the current values of the sections it leaves out.
+ * section or field) keeps the current values of the ones it leaves out.
  */
 export function mergeProfile(current: StoreProfile, input: unknown): Record<string, unknown> {
   const src = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const merged: Record<string, unknown> = { ...current };
-  for (const key of Object.keys(current)) if (src[key] !== undefined) merged[key] = src[key];
+  for (const key of Object.keys(current) as (keyof StoreProfile)[]) {
+    const value = src[key];
+    if (value === undefined) continue;
+    // Field by field too, so fields added after the client was built (e.g. Ads codes) survive its save
+    merged[key] = value && typeof value === 'object' && !Array.isArray(value) ? { ...current[key], ...value } : value;
+  }
   return merged;
 }
