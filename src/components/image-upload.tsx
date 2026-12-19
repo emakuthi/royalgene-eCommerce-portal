@@ -8,6 +8,21 @@ import { Input } from '@/components/ui/input';
 import { ImageLightbox } from '@/components/image-lightbox';
 import { X, Upload, Loader2 } from 'lucide-react';
 
+/** Google Shopping won't show products whose photo is under this on either side. */
+export const MIN_PRODUCT_PHOTO_PX = 500;
+
+/** The photo's width and height, or null when the browser can't read it. */
+async function photoSize(file: File): Promise<{ width: number; height: number } | null> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const size = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    return size;
+  } catch {
+    return null;
+  }
+}
+
 interface ImageUploadProps {
   onImageUpload: (url: string) => void;
   onRemove?: (url: string) => void;
@@ -23,6 +38,7 @@ export function ImageUpload({
 }: ImageUploadProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Grab the JWT so it can be forwarded to the portal upload API
@@ -56,12 +72,19 @@ export function ImageUpload({
       });
 
       setError(null);
+      setWarning(null);
       setIsLoading(true);
       console.log('[Component] Stage 3: Processing started, loading state set');
 
       try {
+        const small: string[] = [];
         for (let i = 0; i < files.length; i++) {
           const file = files[i];
+          // Still uploaded; the owner just hears that Google may not show it
+          const size = await photoSize(file);
+          if (size && Math.min(size.width, size.height) < MIN_PRODUCT_PHOTO_PX) {
+            small.push(`${file.name} (${size.width} × ${size.height})`);
+          }
           console.log(`[Component] Stage 4.${i + 1}: Processing file ${i + 1}/${files.length}`, {
             fileName: file.name,
             fileSize: file.size,
@@ -76,6 +99,13 @@ export function ImageUpload({
           });
 
           onImageUpload(url);
+        }
+
+        if (small.length) {
+          setWarning(
+            `${small.length === 1 ? 'This photo is' : 'These photos are'} smaller than ${MIN_PRODUCT_PHOTO_PX} × ${MIN_PRODUCT_PHOTO_PX} pixels: ${small.join(', ')}. ` +
+              'Google Shopping won\'t show the product with it from January 31, 2027. Use a larger photo if you can.',
+          );
         }
 
         console.log('[Component] COMPLETED: All files uploaded successfully', {
@@ -147,6 +177,12 @@ export function ImageUpload({
       {error && (
         <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive-foreground">
           {error}
+        </div>
+      )}
+
+      {warning && (
+        <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          {warning}
         </div>
       )}
 
