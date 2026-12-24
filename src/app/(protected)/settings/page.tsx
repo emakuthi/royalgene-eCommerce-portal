@@ -244,7 +244,8 @@ export default function PortalSettingsPage() {
   const [billingPlans, setBillingPlans] = useState<PublicPlan[]>([]);
   const [billingLoading, setBillingLoading] = useState(false);
   const [billingInterval, setBillingInterval] = useState<'monthly' | 'annually'>('monthly');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
+  // M-Pesa first: most workspaces pay that way. Card stays one tap away.
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('mpesa');
   const [checkoutBusyId, setCheckoutBusyId] = useState<string | null>(null);
   const [subscriptionSnapshot, setSubscriptionSnapshot] = useState<SubscriptionSnapshot | null>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -1403,8 +1404,8 @@ export default function PortalSettingsPage() {
                 {isBillingAdmin && (
                   <>
                     <span className="mx-1 h-5 w-px bg-gray-200 dark:bg-gray-700" aria-hidden />
-                    <Button variant={paymentMethod === 'card' ? 'default' : 'outline'} size="sm" onClick={() => setPaymentMethod('card')}>Card</Button>
                     <Button variant={paymentMethod === 'mpesa' ? 'default' : 'outline'} size="sm" onClick={() => setPaymentMethod('mpesa')}>M-Pesa</Button>
+                    <Button variant={paymentMethod === 'card' ? 'default' : 'outline'} size="sm" onClick={() => setPaymentMethod('card')}>Card</Button>
                   </>
                 )}
               </div>
@@ -1412,7 +1413,7 @@ export default function PortalSettingsPage() {
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
                   {paymentMethod === 'card'
                     ? 'Card payments renew automatically each period until you cancel.'
-                    : `M-Pesa pays for one ${billingInterval === 'annually' ? 'year' : 'month'} at a time. We'll remind you before it runs out; paying early never loses days.`}
+                    : `M-Pesa pays for one ${billingInterval === 'annually' ? 'year' : 'month'} at a time${subscriptionSnapshot?.mpesaPaybill ? ', by a prompt to your phone or from your own M-Pesa menu to our Paybill' : ''}. We'll remind you before it runs out; paying early never loses days.`}
                 </p>
               )}
               {billingPlans.length > 0 ? (
@@ -1436,6 +1437,7 @@ export default function PortalSettingsPage() {
                 planId={mpesaPlan.id}
                 interval={billingInterval}
                 title={`Pay for ${mpesaPlan.name} with M-Pesa`}
+                paybill={Boolean(subscriptionSnapshot?.mpesaPaybill)}
                 amountLabel={`KES ${Math.ceil((billingInterval === 'annually' ? mpesaPlan.annualPriceKobo : mpesaPlan.monthlyPriceKobo) / 100).toLocaleString('en-KE')} for one ${billingInterval === 'annually' ? 'year' : 'month'}`}
                 onClose={() => setMpesaPlan(null)}
                 onPaid={refreshAfterMpesa}

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/authorize';
 import { jsonResponse, optionsResponse } from '@/lib/apiResponse';
-import { getPlatformMpesaPayment } from '@/lib/platform-mpesa.server';
+import { getPlatformMpesaPayment, platformPaybillNumber } from '@/lib/platform-mpesa.server';
 import logger from '@/lib/logger';
 
 // GET /api/portal/billing/mpesa/[id] — a plan or add-on payment prompt, polled
@@ -15,7 +15,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const payment = await getPlatformMpesaPayment(auth.organizationId, id);
     if (!payment) return jsonResponse({ success: false, error: 'Payment not found' }, 404);
-    return jsonResponse({ success: true, data: payment });
+    return jsonResponse({ success: true, data: { ...payment, paybillNumber: platformPaybillNumber() } });
   } catch (error) {
     logger.error('Platform M-Pesa status error', { error: error instanceof Error ? error.message : String(error) });
     return jsonResponse({ success: false, error: 'Internal server error' }, 500);

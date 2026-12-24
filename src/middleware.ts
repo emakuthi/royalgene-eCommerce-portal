@@ -48,6 +48,8 @@ const TENANT_OPTIONAL_PATHS = [
   '/api/webhooks/mpesa',
   // The same for plan and add-on payments to RoyalTrack's own Paybill.
   '/api/webhooks/platform-mpesa',
+  // Safaricom's C2B reports for payments made to that Paybill from the payer's own menu; guarded by PLATFORM_MPESA_C2B_TOKEN.
+  '/api/webhooks/paybill',
   '/api/plans',
   '/pricing',
   // App-update feed and its CI publish endpoint are global — one APK build

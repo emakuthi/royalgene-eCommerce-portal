@@ -4,7 +4,7 @@ import { jsonResponse, optionsResponse } from '@/lib/apiResponse';
 import { getActiveSubscription } from '@/lib/entitlements/entitlement-service.server';
 import { expireTrialIfLapsed } from '@/lib/entitlements/subscription-status.server';
 import { getOrganizationById } from '@/lib/organizations.server';
-import { isPlatformMpesaFor } from '@/lib/platform-mpesa.server';
+import { isPlatformMpesaFor, isPlatformPaybillFor } from '@/lib/platform-mpesa.server';
 
 // GET /api/portal/billing/subscription — the caller's own TenantSubscription + resolved plan.
 export async function GET(request: NextRequest) {
@@ -37,6 +37,8 @@ export async function GET(request: NextRequest) {
       // M-Pesa is paid by a prompt from RoyalTrack's Paybill (POST /billing/mpesa with a
       // phone number) rather than Paystack's checkout page.
       mpesaPrompt: isPlatformMpesaFor(auth.organizationId),
+      // ...or paid from the admin's own M-Pesa menu to that Paybill, with an account no.
+      mpesaPaybill: isPlatformPaybillFor(auth.organizationId),
     },
   });
 }

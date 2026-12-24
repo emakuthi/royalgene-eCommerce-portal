@@ -1,18 +1,25 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, Loader2, XCircle } from 'lucide-react';
+import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getMpesaPayment, startMpesaPayment, type PlatformMpesaPayment } from '@/lib/billing';
 
 const POLL_MS = 3000;
+/** Someone paying from their own menu takes a minute or more; no need to ask as often. */
+const PAYBILL_POLL_MS = 5000;
+
+type Mode = 'stk' | 'paybill';
 
 /**
- * Pays one period of a plan or the online store add-on with an M-Pesa prompt
- * from RoyalTrack's Paybill: the admin enters their number, approves the
- * prompt on their phone, and this waits until the payment settles.
+ * Pays one period of a plan or the online store add-on to RoyalTrack's
+ * Paybill: either the admin enters their number and approves the prompt on
+ * their phone, or (with `paybill`) they get the Paybill number, an account
+ * no. and the amount to pay from their own M-Pesa menu. Either way this waits
+ * until M-Pesa confirms the payment and then says so.
  */
 export default function MpesaPayDialog({
   token,
@@ -21,6 +28,7 @@ export default function MpesaPayDialog({
   interval,
   title,
   amountLabel,
+  paybill = false,
   onClose,
   onPaid,
 }: {
@@ -31,10 +39,13 @@ export default function MpesaPayDialog({
   title: string;
   /** e.g. "KES 1,500 for one month" */
   amountLabel: string;
+  /** Offer paying from the M-Pesa menu as well as the prompt. */
+  paybill?: boolean;
   onClose: () => void;
   /** Called once the plan or add-on has been extended. */
   onPaid: () => void;
 }) {
+  const [mode, setMode] = useState<Mode>('stk');
   const [phone, setPhone] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +58,7 @@ export default function MpesaPayDialog({
       const res = await getMpesaPayment(token, payment.id);
       if (res.success && res.data) setPayment(res.data);
       else setPayment({ ...payment }); // try again on the next tick
-    }, POLL_MS);
+    }, payment.channel === 'paybill' ? PAYBILL_POLL_MS : POLL_MS);
     return () => clearTimeout(timer);
   }, [payment, token]);
 
@@ -58,26 +69,52 @@ export default function MpesaPayDialog({
     }
   }, [payment, onPaid]);
 
-  const send = async () => {
+  const start = async (channel: Mode) => {
     setSending(true);
     setError(null);
-    const res = await startMpesaPayment(token, { purpose, planId, interval, phone });
+    const res = await startMpesaPayment(token, { purpose, planId, interval, channel, ...(channel === 'stk' ? { phone } : {}) });
     setSending(false);
     if (res.success && res.data) setPayment(res.data);
-    else setError(res.error || 'M-Pesa couldn\'t send the prompt. Try again.');
+    else setError(res.error || (channel === 'stk' ? 'M-Pesa couldn\'t send the prompt. Try again.' : 'Couldn\'t get the Paybill details. Try again.'));
+  };
+
+  const switchTo = (next: Mode) => {
+    setMode(next);
+    setPayment(null);
+    setError(null);
+    if (next === 'paybill') start('paybill');
   };
 
   const status = payment?.status;
+  const showChooser = paybill && status !== 'success';
   return (
     <Dialog open onOpenChange={(o: boolean) => !o && onClose()} fullWidth maxWidth="xs">
       <DialogContent>
         <DialogHeader><DialogTitle sx={{ px: 0 }}>{title}</DialogTitle></DialogHeader>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">{amountLabel}</p>
 
-        {!payment && (
+        {showChooser && (
+          <div className="mt-3 inline-flex rounded-md border border-gray-200 dark:border-gray-800 p-0.5" role="tablist">
+            {([['stk', 'Prompt my phone'], ['paybill', 'Pay via Paybill']] as const).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                disabled={sending}
+                onClick={() => mode !== m && switchTo(m)}
+                className={`rounded px-2.5 py-1 text-xs ${mode === m ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'text-gray-600 dark:text-gray-300'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {mode === 'stk' && !payment && (
           <form
             className="mt-4 space-y-3"
-            onSubmit={(e) => { e.preventDefault(); if (!sending && phone.trim()) send(); }}
+            onSubmit={(e) => { e.preventDefault(); if (!sending && phone.trim()) start('stk'); }}
           >
             <div>
               <label className="block text-xs text-gray-500 mb-1">M-Pesa phone number</label>
@@ -94,7 +131,27 @@ export default function MpesaPayDialog({
           </form>
         )}
 
-        {status === 'pending' && (
+        {mode === 'paybill' && !payment && (
+          <div className="mt-4 space-y-3">
+            {error ? (
+              <>
+                <p className="text-sm text-red-600">{error}</p>
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" onClick={onClose}>Close</Button>
+                  <Button onClick={() => start('paybill')} disabled={sending}>Try again</Button>
+                </div>
+              </>
+            ) : (
+              <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Getting the Paybill details…</p>
+            )}
+          </div>
+        )}
+
+        {status === 'pending' && payment?.channel === 'paybill' && (
+          <PaybillDetails payment={payment} />
+        )}
+
+        {status === 'pending' && payment?.channel !== 'paybill' && (
           <div className="mt-4 space-y-3">
             <p className="flex items-start gap-2 text-sm">
               <Loader2 className="h-4 w-4 mt-0.5 shrink-0 animate-spin" />
@@ -108,7 +165,10 @@ export default function MpesaPayDialog({
           <div className="mt-4 space-y-3">
             <p className="flex items-start gap-2 rounded-md p-3 text-sm bg-emerald-50 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200">
               <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>Paid{payment?.mpesaReceipt ? ` · M-Pesa ${payment.mpesaReceipt}` : ''}. Thank you!</span>
+              <span>
+                Payment received{payment?.mpesaReceipt ? ` · M-Pesa ${payment.mpesaReceipt}` : ''}.{' '}
+                {purpose === 'plan' ? 'Your plan is active.' : 'Your online store is active.'} Thank you!
+              </span>
             </p>
             <div className="flex justify-end"><Button onClick={onClose}>Done</Button></div>
           </div>
@@ -120,13 +180,58 @@ export default function MpesaPayDialog({
               <XCircle className="h-4 w-4 mt-0.5 shrink-0" />
               <span>{status === 'cancelled' ? 'The prompt was cancelled. You have not been charged.' : payment?.resultDesc || 'The payment didn\'t go through.'}</span>
             </p>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" onClick={onClose}>Close</Button>
+              {paybill && <Button variant="outline" onClick={() => switchTo('paybill')}>Pay via Paybill instead</Button>}
               <Button onClick={() => { setPayment(null); setError(null); }}>Try again</Button>
             </div>
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function PaybillDetails({ payment }: { payment: PlatformMpesaPayment }) {
+  const due = payment.amount - (payment.paidAmount ?? 0);
+  const rows: [string, string][] = [
+    ['Business no.', payment.paybillNumber ?? '—'],
+    ['Account no.', payment.accountReference],
+    ['Amount', `KES ${due.toLocaleString('en-KE')}`],
+  ];
+  const copy = (value: string) => {
+    navigator.clipboard?.writeText(value).then(() => toast.success('Copied'), () => {});
+  };
+  return (
+    <div className="mt-4 space-y-3">
+      <ol className="list-decimal pl-5 text-sm text-gray-700 dark:text-gray-200 space-y-0.5">
+        <li>Open M-Pesa, then Lipa na M-Pesa → Pay Bill.</li>
+        <li>Enter the business no., account no. and amount below.</li>
+        <li>Enter your PIN and send.</li>
+      </ol>
+      <dl className="rounded-md border border-gray-200 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between gap-3 px-3 py-2">
+            <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
+            <dd className="flex items-center gap-1.5 font-mono text-sm font-semibold">
+              {value}
+              {label !== 'Amount' && value !== '—' && (
+                <button type="button" aria-label={`Copy ${label}`} onClick={() => copy(value)} className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {payment.paidAmount ? <p className="text-xs text-amber-700 dark:text-amber-300">{payment.resultDesc}</p> : null}
+      <p className="flex items-start gap-2 text-sm">
+        <Loader2 className="h-4 w-4 mt-0.5 shrink-0 animate-spin" />
+        <span>Waiting for your payment. This changes by itself as soon as M-Pesa confirms it.</span>
+      </p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Use this exact account no. You can close this window; the payment still counts when it arrives.
+      </p>
+    </div>
   );
 }
