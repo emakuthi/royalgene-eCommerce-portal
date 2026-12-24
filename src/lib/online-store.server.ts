@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase-client';
 import { getOnlineStoreAccess, type OnlineStoreAccess } from '@/lib/entitlements/entitlement-service.server';
 import { getAddonPrice, isAddonTrialing, readStoreAddon } from '@/lib/store-addon.server';
-import { isPlatformMpesaFor } from '@/lib/platform-mpesa.server';
+import { isPlatformMpesaFor, isPlatformPaybillFor } from '@/lib/platform-mpesa.server';
 import { mergeProfile, starterProfile, validateStoreProfile, withDefaults, type StoreProfile } from '@/lib/online-store-profile';
 import { isMpesaEnabled } from '@/lib/mpesa-payments.server';
 import { checkDomain, SERVER_IP } from '@/lib/domains.server';
@@ -72,6 +72,8 @@ export interface OnlineStoreAddonInfo {
   renewsByCard: boolean;
   /** M-Pesa is paid by a prompt from RoyalTrack's Paybill (POST /api/portal/billing/mpesa) rather than Paystack. */
   mpesaPrompt: boolean;
+  /** ...and can also be paid from the owner's own M-Pesa menu with an account no. */
+  mpesaPaybill: boolean;
   /** Prices in major units (KES), not cents. */
   monthlyPrice: number;
   annualPrice: number;
@@ -200,6 +202,7 @@ export async function getOnlineStore(orgId: string): Promise<OnlineStore> {
       interval: addonRow?.interval ?? null,
       renewsByCard: Boolean(addonRow?.paystackPlanCode),
       mpesaPrompt: isPlatformMpesaFor(orgId),
+      mpesaPaybill: isPlatformPaybillFor(orgId),
       monthlyPrice: (price?.monthlyPriceKobo ?? 0) / 100,
       annualPrice: (price?.annualPriceKobo ?? 0) / 100,
       currency: price?.currency ?? 'KES',

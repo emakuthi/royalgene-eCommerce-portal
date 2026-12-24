@@ -19,6 +19,8 @@ export interface StoreAddonInfo {
   renewsByCard: boolean;
   /** M-Pesa is a prompt from RoyalTrack's Paybill rather than Paystack's page. */
   mpesaPrompt?: boolean;
+  /** ...and can also be paid from the owner's own M-Pesa menu with an account no. */
+  mpesaPaybill?: boolean;
   monthlyPrice: number;
   annualPrice: number;
   currency: string;
@@ -196,6 +198,7 @@ export default function StoreAddonPanel({
           purpose="addon"
           interval={period}
           title="Pay for your online store with M-Pesa"
+          paybill={Boolean(addon.mpesaPaybill)}
           amountLabel={period === "annually" ? `${price(addon.annualPrice)} for one year` : `${price(addon.monthlyPrice)} for one month`}
           onClose={() => setMpesaOpen(false)}
           onPaid={refreshStore}

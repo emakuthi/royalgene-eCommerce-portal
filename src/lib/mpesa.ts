@@ -305,6 +305,32 @@ class MpesaClient {
       throw error;
     }
   }
+
+  /**
+   * Tells Safaricom where to report payments made to the short code from the
+   * payer's own M-Pesa menu (C2B). On production keys this works once per
+   * short code; changing the URLs later goes through Safaricom support.
+   * Safaricom rejects URLs containing words like "mpesa" or "safaricom".
+   */
+  public async registerC2BUrls(input: { confirmationUrl: string; validationUrl: string }): Promise<Record<string, unknown>> {
+    const accessToken = await this.getAccessToken();
+    const response = await fetch(`${this.getBaseUrl()}/mpesa/c2b/v2/registerurl`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({
+        ShortCode: this.config.businessShortCode,
+        // If our validation URL can't be reached, let the payment through.
+        ResponseType: 'Completed',
+        ConfirmationURL: input.confirmationUrl,
+        ValidationURL: input.validationUrl,
+      }),
+    });
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      throw new Error(String(data.errorMessage || data.ResponseDescription || `HTTP ${response.status}`));
+    }
+    return data;
+  }
 }
 
 /**

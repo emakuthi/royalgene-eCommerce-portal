@@ -7,8 +7,9 @@ const { state, client, applySuccessfulSubscription, applyStoreAddonPayment, getP
     row: null as Record<string, unknown> | null,
     inserted: null as Record<string, unknown> | null,
     updates: [] as Record<string, unknown>[],
+    c2b: [] as Record<string, unknown>[],
   },
-  client: { initiateStkPush: vi.fn(), queryTransactionStatus: vi.fn() },
+  client: { initiateStkPush: vi.fn(), queryTransactionStatus: vi.fn(), registerC2BUrls: vi.fn() },
   applySuccessfulSubscription: vi.fn(async () => {}),
   applyStoreAddonPayment: vi.fn(async () => {}),
   getPlanById: vi.fn(),
@@ -35,6 +36,8 @@ vi.mock('../supabase-client', () => {
     const c: Record<string, unknown> = {
       select: () => c,
       eq: () => c,
+      order: () => c,
+      limit: () => c,
       is: (col: string, v: unknown) => { if (col === 'appliedAt' && v === null) guardUnapplied = true; return c; },
       insert: (rows: Record<string, unknown>[]) => { state.inserted = rows[0]; return c; },
       update: (p: Record<string, unknown>) => { patch = p; return c; },
@@ -44,7 +47,32 @@ vi.mock('../supabase-client', () => {
     };
     return c;
   };
-  return { supabaseAdmin: { from: () => chain() } };
+  // PlatformMpesaC2B rows, unique by transId like the table.
+  const c2bChain = (): Record<string, unknown> => {
+    let id: string | null = null;
+    let patch: Record<string, unknown> | null = null;
+    let rows: Record<string, unknown>[] = [];
+    const c: Record<string, unknown> = {
+      upsert: (input: Record<string, unknown>[]) => {
+        const row = input[0];
+        if (!state.c2b.some((r) => r.transId === row.transId)) {
+          const created = { id: `c2b-${state.c2b.length + 1}`, note: null, paymentId: null, ...row };
+          state.c2b.push(created);
+          rows = [{ id: created.id }];
+        }
+        return c;
+      },
+      update: (p: Record<string, unknown>) => { patch = p; return c; },
+      select: () => c,
+      eq: (_col: string, v: string) => { id = v; return c; },
+      then: (resolve: (v: unknown) => void) => {
+        if (patch) state.c2b = state.c2b.map((r) => (r.id === id ? { ...r, ...patch } : r));
+        resolve({ data: rows, error: null });
+      },
+    };
+    return c;
+  };
+  return { supabaseAdmin: { from: (table: string) => (table === 'PlatformMpesaC2B' ? c2bChain() : chain()) } };
 });
 vi.mock('../mpesa', () => ({ createMpesaClient: () => client }));
 vi.mock('../billing-plans.server', () => ({ getPlanById }));
@@ -63,10 +91,16 @@ vi.mock('../logger', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi
 import {
   accountReferenceFor,
   getPlatformMpesaPayment,
+  handlePaybillConfirmation,
   handlePlatformMpesaCallback,
+  isPlatformPaybillFor,
+  isValidC2BToken,
+  normalizeAccountNumber,
+  registerPaybillUrls,
   isPlatformMpesaConfigured,
   isPlatformMpesaFor,
   startPlatformMpesaPayment,
+  validatePaybillPayment,
 } from '../platform-mpesa.server';
 
 const PLAN = { id: 'plan-pro', name: 'Professional', tier: 'professional', isActive: true, monthlyPriceKobo: 150000, annualPriceKobo: 1500000 };
@@ -76,6 +110,7 @@ const ENV = {
   PLATFORM_MPESA_SHORTCODE: '600000',
   PLATFORM_MPESA_PASSKEY: 'pk',
   PLATFORM_MPESA_SANDBOX_ORGS: 'org-1, org-test',
+  PLATFORM_MPESA_C2B_TOKEN: 'c2b-secret-token',
 };
 
 const callback = (code: number, items: { Name: string; Value: unknown }[] = []) => ({
@@ -89,8 +124,10 @@ const pendingRow = (over: Record<string, unknown> = {}) => ({
   purpose: 'plan',
   planId: 'plan-pro',
   billingInterval: 'monthly',
+  channel: 'stk',
   phone: '254712345678',
   amount: 1500,
+  paidAmount: null,
   accountReference: 'RT0B6F4E7A11',
   status: 'pending',
   resultCode: null,
@@ -108,6 +145,7 @@ beforeEach(() => {
   state.row = null;
   state.inserted = null;
   state.updates = [];
+  state.c2b = [];
   getPlanById.mockResolvedValue(PLAN);
   getOrganizationById.mockResolvedValue({ id: 'org-1', paystackPlanCode: null, billingStatus: 'trialing' });
   getAddonPrice.mockResolvedValue({ monthlyPriceKobo: 100000, annualPriceKobo: 1000000, currency: 'KES' });
@@ -273,5 +311,120 @@ describe('getPlatformMpesaPayment', () => {
     await handlePlatformMpesaCallback('tok', paid());
     expect(state.row).toMatchObject({ status: 'success' });
     expect(applySuccessfulSubscription).toHaveBeenCalledTimes(1);
+  });
+});
+
+const paybillRow = (over: Record<string, unknown> = {}) => pendingRow({ channel: 'paybill', phone: null, checkoutRequestId: null, ...over });
+const c2b = (over: Record<string, unknown> = {}) => ({
+  TransactionType: 'Pay Bill', TransID: 'TLP9XYZ001', TransTime: '20261224101500', TransAmount: '1500.00',
+  BusinessShortCode: '600000', BillRefNumber: 'rt0b6f4e7a11', MSISDN: 'hashed', FirstName: 'JANE', ...over,
+});
+
+describe('Paybill payments', () => {
+  it('are offered only once the C2B token is set', () => {
+    expect(isPlatformPaybillFor('org-1')).toBe(true);
+    vi.stubEnv('PLATFORM_MPESA_C2B_TOKEN', '');
+    expect(isPlatformPaybillFor('org-1')).toBe(false);
+    expect(isValidC2BToken('')).toBe(false);
+  });
+
+  it('checks the URL token exactly', () => {
+    expect(isValidC2BToken('c2b-secret-token')).toBe(true);
+    expect(isValidC2BToken('c2b-secret-tokeX')).toBe(false);
+    expect(isValidC2BToken('short')).toBe(false);
+  });
+
+  it('registers URLs without "mpesa" in them, which Safaricom refuses', async () => {
+    client.registerC2BUrls.mockResolvedValue({ ResponseDescription: 'Success' });
+    const result = await registerPaybillUrls();
+    expect(client.registerC2BUrls).toHaveBeenCalledWith({
+      confirmationUrl: 'https://royaltrack.test/api/webhooks/paybill/confirm/c2b-secret-token',
+      validationUrl: 'https://royaltrack.test/api/webhooks/paybill/validate/c2b-secret-token',
+    });
+    expect(result.confirmationUrl).not.toMatch(/mpesa/i);
+  });
+
+  it('gives an account no. without a phone or a prompt', async () => {
+    const payment = await startPlatformMpesaPayment({ organizationId: 'org-1', requestedBy: 'u-1', purpose: 'plan', planId: 'plan-pro', interval: 'monthly', channel: 'paybill' });
+    expect(state.inserted).toMatchObject({ channel: 'paybill', phone: null, amount: 1500, planId: 'plan-pro' });
+    expect(payment.accountReference).toMatch(/^RT[0-9A-F]{10}$/);
+    expect(client.initiateStkPush).not.toHaveBeenCalled();
+  });
+
+  it('opening the details again gives the same unpaid account no.', async () => {
+    state.row = paybillRow();
+    const payment = await startPlatformMpesaPayment({ organizationId: 'org-1', requestedBy: 'u-1', purpose: 'plan', planId: 'plan-pro', interval: 'monthly', channel: 'paybill' });
+    expect(payment.accountReference).toBe('RT0B6F4E7A11');
+    expect(state.inserted).toBeNull();
+  });
+
+  it('refuses the Paybill route before the C2B token is set', async () => {
+    vi.stubEnv('PLATFORM_MPESA_C2B_TOKEN', '');
+    await expect(startPlatformMpesaPayment({ organizationId: 'org-1', requestedBy: 'u-1', purpose: 'plan', planId: 'plan-pro', interval: 'monthly', channel: 'paybill' }))
+      .rejects.toMatchObject({ code: 'PAYBILL_NOT_READY' });
+  });
+
+  it('does not give up on a Paybill payment after three minutes', async () => {
+    state.row = paybillRow({ createdAt: new Date(Date.now() - 60 * 60_000).toISOString() });
+    const payment = await getPlatformMpesaPayment('org-1', pendingRow().id);
+    expect(payment).toMatchObject({ status: 'pending' });
+    expect(client.queryTransactionStatus).not.toHaveBeenCalled();
+  });
+
+  it('the confirmation for its account no. extends the plan once, however the payer typed it', async () => {
+    expect(normalizeAccountNumber(' rt0b-6f4e 7a11 ')).toBe('RT0B6F4E7A11');
+    state.row = paybillRow();
+    expect(await handlePaybillConfirmation(c2b())).toBe('applied');
+    expect(state.row).toMatchObject({ status: 'success', mpesaReceipt: 'TLP9XYZ001', paidAmount: 1500 });
+    expect(applySuccessfulSubscription).toHaveBeenCalledWith(expect.objectContaining({ organizationId: 'org-1', reference: `mpesa_${pendingRow().id}` }));
+    // Safaricom repeats the confirmation: recorded once, applied once.
+    expect(await handlePaybillConfirmation(c2b())).toBe('duplicate');
+    expect(applySuccessfulSubscription).toHaveBeenCalledTimes(1);
+    expect(state.c2b).toHaveLength(1);
+    expect(state.c2b[0]).toMatchObject({ paymentId: pendingRow().id, note: null, payerName: 'JANE' });
+  });
+
+  it('adds up part payments to the same account no.', async () => {
+    state.row = paybillRow();
+    expect(await handlePaybillConfirmation(c2b({ TransID: 'T1', TransAmount: '1000' }))).toBe('recorded');
+    expect(state.row).toMatchObject({ status: 'pending', paidAmount: 1000 });
+    expect(applySuccessfulSubscription).not.toHaveBeenCalled();
+    expect(await handlePaybillConfirmation(c2b({ TransID: 'T2', TransAmount: '500' }))).toBe('applied');
+    expect(state.row).toMatchObject({ status: 'success', paidAmount: 1500 });
+    expect(applySuccessfulSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cancelled prompt can still be paid from the menu with its account no.', async () => {
+    state.row = pendingRow({ status: 'cancelled', resultCode: 1032 });
+    expect(await handlePaybillConfirmation(c2b())).toBe('applied');
+    expect(applySuccessfulSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('a prompt payment reported again by C2B is the same money', async () => {
+    state.row = pendingRow({ status: 'success', mpesaReceipt: 'TLP9XYZ001', appliedAt: new Date().toISOString() });
+    expect(await handlePaybillConfirmation(c2b())).toBe('recorded');
+    expect(state.c2b[0]).toMatchObject({ note: null });
+    expect(applySuccessfulSubscription).not.toHaveBeenCalled();
+  });
+
+  it('keeps money that matches nothing, with a note for the console', async () => {
+    state.row = null;
+    expect(await handlePaybillConfirmation(c2b({ BillRefNumber: 'RT0000000000' }))).toBe('recorded');
+    expect(state.c2b[0].note).toMatch(/No payment/);
+    expect(await handlePaybillConfirmation(c2b({ TransID: 'T9', BillRefNumber: 'invoice 42' }))).toBe('recorded');
+    expect(state.c2b[1].note).toMatch(/Not a RoyalTrack/);
+    state.row = pendingRow({ status: 'success', mpesaReceipt: 'OLD123', appliedAt: new Date().toISOString() });
+    await handlePaybillConfirmation(c2b({ TransID: 'T10' }));
+    expect(state.c2b[2].note).toMatch(/second payment/);
+    expect(applySuccessfulSubscription).not.toHaveBeenCalled();
+  });
+
+  it('validation refuses our account nos. that are not open or short, and lets other payments through', async () => {
+    state.row = paybillRow();
+    expect(await validatePaybillPayment(c2b())).toMatchObject({ ResultCode: '0' });
+    expect(await validatePaybillPayment(c2b({ TransAmount: '100' }))).toMatchObject({ ResultCode: 'C2B00013' });
+    state.row = null;
+    expect(await validatePaybillPayment(c2b())).toMatchObject({ ResultCode: 'C2B00012' });
+    expect(await validatePaybillPayment(c2b({ BillRefNumber: 'school fees' }))).toMatchObject({ ResultCode: '0' });
   });
 });
