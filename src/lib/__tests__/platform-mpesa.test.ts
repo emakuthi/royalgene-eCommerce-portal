@@ -8,6 +8,10 @@ const { state, client, applySuccessfulSubscription, applyStoreAddonPayment, getP
     inserted: null as Record<string, unknown> | null,
     updates: [] as Record<string, unknown>[],
     c2b: [] as Record<string, unknown>[],
+    /** What a lookup by M-Pesa code (.or()) finds in other payments. */
+    codeUsedBy: [] as Record<string, unknown>[],
+    emails: [] as { to: string; subject: string }[],
+    users: [] as Record<string, unknown>[],
   },
   client: { initiateStkPush: vi.fn(), queryTransactionStatus: vi.fn(), registerC2BUrls: vi.fn() },
   applySuccessfulSubscription: vi.fn(async () => {}),
@@ -24,7 +28,11 @@ vi.mock('../supabase-client', () => {
   const chain = (): Record<string, unknown> => {
     let patch: Record<string, unknown> | null = null;
     let guardUnapplied = false;
+    let codeLookup = false;
+    let table = '';
     const result = () => {
+      if (codeLookup) return { data: state.codeUsedBy, error: null };
+      if (table === 'User') return { data: state.users, error: null };
       if (state.inserted && !state.row) state.row = { status: 'pending', resultCode: null, mpesaReceipt: null, appliedAt: null, checkoutRequestId: null, createdAt: new Date().toISOString(), ...state.inserted };
       if (patch) {
         if (guardUnapplied && state.row?.appliedAt) return { data: null, error: null };
@@ -38,13 +46,16 @@ vi.mock('../supabase-client', () => {
       eq: () => c,
       order: () => c,
       limit: () => c,
+      neq: () => c,
+      or: () => { codeLookup = true; return c; },
       is: (col: string, v: unknown) => { if (col === 'appliedAt' && v === null) guardUnapplied = true; return c; },
       insert: (rows: Record<string, unknown>[]) => { state.inserted = rows[0]; return c; },
       update: (p: Record<string, unknown>) => { patch = p; return c; },
-      maybeSingle: async () => result(),
+      maybeSingle: async () => (table === 'User' ? { data: state.users[0] ?? null, error: null } : result()),
       single: async () => result(),
       then: (resolve: (v: unknown) => void) => resolve(result()),
     };
+    c.__setTable = (t: string) => { table = t; return c; };
     return c;
   };
   // PlatformMpesaC2B rows, unique by transId like the table.
@@ -72,7 +83,7 @@ vi.mock('../supabase-client', () => {
     };
     return c;
   };
-  return { supabaseAdmin: { from: (table: string) => (table === 'PlatformMpesaC2B' ? c2bChain() : chain()) } };
+  return { supabaseAdmin: { from: (table: string) => (table === 'PlatformMpesaC2B' ? c2bChain() : (chain().__setTable as (t: string) => Record<string, unknown>)(table)) } };
 });
 vi.mock('../mpesa', () => ({ createMpesaClient: () => client }));
 vi.mock('../billing-plans.server', () => ({ getPlanById }));
@@ -86,6 +97,7 @@ vi.mock('../store-addon.server', () => ({
 }));
 vi.mock('../integrations/tenant-integration-config.server', () => ({ getMpesaConfigSummary: vi.fn() }));
 vi.mock('../tenant', () => ({ ROOT_DOMAIN: 'royaltrack.test' }));
+vi.mock('../email/smtp-client', () => ({ sendEmail: vi.fn(async (e: { to: string; subject: string }) => { state.emails.push({ to: e.to, subject: e.subject }); return { ok: true }; }) }));
 vi.mock('../logger', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 import {
@@ -96,7 +108,10 @@ import {
   isPlatformPaybillFor,
   isValidC2BToken,
   normalizeAccountNumber,
+  normalizeMpesaCode,
   registerPaybillUrls,
+  reviewPaybillPayment,
+  submitPaybillReceipt,
   isPlatformMpesaConfigured,
   isPlatformMpesaFor,
   startPlatformMpesaPayment,
@@ -146,6 +161,9 @@ beforeEach(() => {
   state.inserted = null;
   state.updates = [];
   state.c2b = [];
+  state.codeUsedBy = [];
+  state.emails = [];
+  state.users = [];
   getPlanById.mockResolvedValue(PLAN);
   getOrganizationById.mockResolvedValue({ id: 'org-1', paystackPlanCode: null, billingStatus: 'trialing' });
   getAddonPrice.mockResolvedValue({ monthlyPriceKobo: 100000, annualPriceKobo: 1000000, currency: 'KES' });
@@ -321,10 +339,11 @@ const c2b = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('Paybill payments', () => {
-  it('are offered only once the C2B token is set', () => {
+  it('are offered wherever the prompt is, with or without C2B', () => {
     expect(isPlatformPaybillFor('org-1')).toBe(true);
     vi.stubEnv('PLATFORM_MPESA_C2B_TOKEN', '');
-    expect(isPlatformPaybillFor('org-1')).toBe(false);
+    expect(isPlatformPaybillFor('org-1')).toBe(true);
+    expect(isPlatformPaybillFor('org-customer')).toBe(false); // sandbox keys: test workspaces only
     expect(isValidC2BToken('')).toBe(false);
   });
 
@@ -358,10 +377,10 @@ describe('Paybill payments', () => {
     expect(state.inserted).toBeNull();
   });
 
-  it('refuses the Paybill route before the C2B token is set', async () => {
+  it('gives Paybill details before C2B is set up too', async () => {
     vi.stubEnv('PLATFORM_MPESA_C2B_TOKEN', '');
-    await expect(startPlatformMpesaPayment({ organizationId: 'org-1', requestedBy: 'u-1', purpose: 'plan', planId: 'plan-pro', interval: 'monthly', channel: 'paybill' }))
-      .rejects.toMatchObject({ code: 'PAYBILL_NOT_READY' });
+    const payment = await startPlatformMpesaPayment({ organizationId: 'org-1', requestedBy: 'u-1', purpose: 'plan', planId: 'plan-pro', interval: 'monthly', channel: 'paybill' });
+    expect(payment).toMatchObject({ channel: 'paybill', status: 'pending' });
   });
 
   it('does not give up on a Paybill payment after three minutes', async () => {
@@ -426,5 +445,65 @@ describe('Paybill payments', () => {
     state.row = null;
     expect(await validatePaybillPayment(c2b())).toMatchObject({ ResultCode: 'C2B00012' });
     expect(await validatePaybillPayment(c2b({ BillRefNumber: 'school fees' }))).toMatchObject({ ResultCode: '0' });
+  });
+});
+
+describe('Paybill payments confirmed by hand', () => {
+  beforeEach(() => {
+    vi.stubEnv('PLATFORM_MPESA_C2B_TOKEN', '');
+    state.users = [{ email: 'boss@royaltrack.test' }];
+  });
+
+  it('reads an M-Pesa code however it was typed', () => {
+    expect(normalizeMpesaCode(' tlk1 abc-234 ')).toBe('TLK1ABC234');
+    expect(normalizeMpesaCode('TLK1ABC')).toBeNull();
+  });
+
+  it('the payer\'s code waits for a super admin, who is emailed', async () => {
+    state.row = paybillRow();
+    const payment = await submitPaybillReceipt('org-1', pendingRow().id, 'tlk1abc234');
+    expect(payment).toMatchObject({ status: 'pending', submittedReceipt: 'TLK1ABC234' });
+    expect(applySuccessfulSubscription).not.toHaveBeenCalled();
+    expect(state.emails).toEqual([expect.objectContaining({ to: 'boss@royaltrack.test', subject: expect.stringContaining('TLK1ABC234') })]);
+  });
+
+  it('refuses a bad code, a code used elsewhere, and a prompt payment', async () => {
+    state.row = paybillRow();
+    await expect(submitPaybillReceipt('org-1', pendingRow().id, '123')).rejects.toMatchObject({ code: 'INVALID_CODE' });
+    state.codeUsedBy = [{ id: 'other' }];
+    await expect(submitPaybillReceipt('org-1', pendingRow().id, 'TLK1ABC234')).rejects.toMatchObject({ code: 'CODE_USED' });
+    state.codeUsedBy = [];
+    state.row = pendingRow();
+    await expect(submitPaybillReceipt('org-1', pendingRow().id, 'TLK1ABC234')).rejects.toMatchObject({ code: 'NOT_OPEN' });
+  });
+
+  it('confirming extends the plan once and emails the payer', async () => {
+    state.row = paybillRow({ submittedReceipt: 'TLK1ABC234', requestedBy: 'u-1' });
+    const payment = await reviewPaybillPayment({ id: pendingRow().id, reviewedBy: 'admin-1', action: 'confirm' });
+    expect(payment).toMatchObject({ status: 'success', mpesaReceipt: 'TLK1ABC234', paidAmount: 1500, confirmedBy: 'admin-1' });
+    expect(applySuccessfulSubscription).toHaveBeenCalledTimes(1);
+    expect(state.emails.at(-1)?.subject).toMatch(/Payment received/);
+    await expect(reviewPaybillPayment({ id: pendingRow().id, reviewedBy: 'admin-1', action: 'confirm' })).rejects.toMatchObject({ code: 'ALREADY_PAID' });
+    expect(applySuccessfulSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('a super admin can confirm money seen on the statement before the payer typed the code', async () => {
+    state.row = paybillRow();
+    await expect(reviewPaybillPayment({ id: pendingRow().id, reviewedBy: 'admin-1', action: 'confirm' })).rejects.toMatchObject({ code: 'INVALID_CODE' });
+    const payment = await reviewPaybillPayment({ id: pendingRow().id, reviewedBy: 'admin-1', action: 'confirm', receipt: 'tlp9xyz001' });
+    expect(payment).toMatchObject({ status: 'success', mpesaReceipt: 'TLP9XYZ001' });
+  });
+
+  it('rejecting closes it without extending anything', async () => {
+    state.row = paybillRow({ submittedReceipt: 'TLK1ABC234', requestedBy: 'u-1' });
+    const payment = await reviewPaybillPayment({ id: pendingRow().id, reviewedBy: 'admin-1', action: 'reject' });
+    expect(payment).toMatchObject({ status: 'failed' });
+    expect(applySuccessfulSubscription).not.toHaveBeenCalled();
+    expect(state.emails.at(-1)?.subject).toMatch(/could not confirm/);
+  });
+
+  it('a prompt payment cannot be confirmed by hand', async () => {
+    state.row = pendingRow();
+    await expect(reviewPaybillPayment({ id: pendingRow().id, reviewedBy: 'admin-1', action: 'confirm', receipt: 'TLK1ABC234' })).rejects.toMatchObject({ status: 409 });
   });
 });

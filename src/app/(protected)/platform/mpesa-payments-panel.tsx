@@ -14,6 +14,7 @@ type Payment = {
   phone: string | null;
   amount: number;
   paidAmount: number | null;
+  submittedReceipt: string | null;
   accountReference: string;
   status: 'pending' | 'success' | 'failed' | 'cancelled';
   resultDesc: string | null;
@@ -60,6 +61,7 @@ export function MpesaPaymentsPanel({ token }: { token: string | null | undefined
   const [data, setData] = useState<PanelData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [registering, setRegistering] = useState(false);
+  const [reload, setReload] = useState(0);
 
   const registerUrls = async () => {
     setRegistering(true);
@@ -81,7 +83,26 @@ export function MpesaPaymentsPanel({ token }: { token: string | null | undefined
       .then((r) => r.json())
       .then((json) => (json?.success ? setData(json.data) : setError(json?.error || 'Could not load M-Pesa payments')))
       .catch(() => setError('Could not load M-Pesa payments'));
-  }, [token]);
+  }, [token, reload]);
+
+  const review = async (p: Payment, action: 'confirm' | 'reject', receipt?: string) => {
+    try {
+      const res = await fetch(`/api/platform/mpesa-payments/${p.id}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, receipt }),
+      });
+      const json = await res.json();
+      if (json?.success) {
+        toast.success(action === 'confirm' ? `Confirmed: ${p.organizationName ?? 'workspace'} extended` : 'Rejected; the payer was emailed');
+        setReload((n) => n + 1);
+      } else {
+        toast.error(json?.error || 'Could not update the payment');
+      }
+    } catch {
+      toast.error('Could not update the payment');
+    }
+  };
 
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!data) return <Loader2 className="h-4 w-4 animate-spin text-gray-400" />;
@@ -99,11 +120,11 @@ export function MpesaPaymentsPanel({ token }: { token: string | null | undefined
         <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
           {data.paybillReady ? (
             <>
-              <span>Payers can also pay from their own M-Pesa menu to Paybill {data.paybillNumber}. Register the confirmation URL with Safaricom once (re-registering on live keys needs Safaricom support).</span>
+              <span>Payers can also pay from their own M-Pesa menu to Paybill {data.paybillNumber}; Safaricom confirms those once the URLs are registered (once per short code; re-registering on live keys needs Safaricom support).</span>
               <Button size="sm" variant="outline" disabled={registering} onClick={registerUrls}>{registering ? 'Registering…' : 'Register Paybill URLs'}</Button>
             </>
           ) : (
-            <span>Paying from the M-Pesa menu is off: set PLATFORM_MPESA_C2B_TOKEN on the server to offer it.</span>
+            <span>Payers can also pay from their own M-Pesa menu to Paybill {data.paybillNumber} and give the M-Pesa code. Check each code against the Paybill statement, then Confirm it below to extend their plan.</span>
           )}
         </div>
       )}
@@ -157,6 +178,7 @@ export function MpesaPaymentsPanel({ token }: { token: string | null | undefined
                     <span className={`rounded px-1.5 py-0.5 text-xs ${STATUS_STYLE[p.status]}`}>{p.status}</span>
                     {p.status === 'success' && !p.appliedAt && <span className="ml-1 text-xs text-red-600">not applied</span>}
                     {p.status !== 'success' && p.resultDesc && <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{p.resultDesc}</div>}
+                    {p.channel === 'paybill' && p.status === 'pending' && <ReviewControls payment={p} onReview={review} />}
                   </td>
                   <td className="py-2 font-mono text-xs">{p.mpesaReceipt ?? `acc ${p.accountReference}`}</td>
                 </tr>
@@ -165,6 +187,30 @@ export function MpesaPaymentsPanel({ token }: { token: string | null | undefined
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Confirm (with the code the payer gave, or one read off the statement) or reject a Paybill payment. */
+function ReviewControls({ payment, onReview }: { payment: Payment; onReview: (p: Payment, action: 'confirm' | 'reject', receipt?: string) => Promise<void> }) {
+  const [code, setCode] = useState(payment.submittedReceipt ?? '');
+  const [busy, setBusy] = useState(false);
+  const run = async (action: 'confirm' | 'reject') => {
+    setBusy(true);
+    await onReview(payment, action, action === 'confirm' ? code : undefined);
+    setBusy(false);
+  };
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      <input
+        value={code}
+        onChange={(e) => setCode(e.target.value.toUpperCase())}
+        placeholder="M-Pesa code"
+        maxLength={14}
+        className="w-28 rounded border border-gray-200 dark:border-gray-700 bg-transparent px-1.5 py-0.5 font-mono text-xs"
+      />
+      <Button size="sm" disabled={busy || code.trim().length < 10} onClick={() => run('confirm')}>Confirm</Button>
+      {payment.submittedReceipt && <Button size="sm" variant="outline" disabled={busy} onClick={() => run('reject')}>Reject</Button>}
     </div>
   );
 }

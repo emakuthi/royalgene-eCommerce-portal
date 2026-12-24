@@ -8,6 +8,7 @@ import { applySuccessfulSubscription } from './billing.server';
 import { getOrganizationById } from './organizations.server';
 import { applyStoreAddonPayment, getAddonPrice, isAddonActive, readStoreAddon } from './store-addon.server';
 import { ROOT_DOMAIN } from './tenant';
+import { sendEmail } from './email/smtp-client';
 import logger from './logger';
 
 // RoyalTrack's own M-Pesa: a workspace pays for its plan or the online store
@@ -26,6 +27,9 @@ import logger from './logger';
 // get the Paybill number, an account number and the amount, and Safaricom's
 // C2B confirmation for that account number settles the row. C2B confirmations
 // all go to one URL, guarded by PLATFORM_MPESA_C2B_TOKEN in its path.
+// Until Safaricom enables C2B on the Paybill (no token set), the payer types
+// the M-Pesa code from their SMS and a super admin confirms it on /platform
+// against the Paybill statement.
 
 export type PlatformMpesaPurpose = 'plan' | 'addon';
 export type PlatformMpesaStatus = 'pending' | 'success' | 'failed' | 'cancelled';
@@ -44,6 +48,9 @@ export interface PlatformMpesaPayment {
   amount: number;
   /** What M-Pesa received for a Paybill payment, across every payment to its account no. */
   paidAmount: number | null;
+  /** The M-Pesa code the payer typed for a Paybill payment, waiting for a super admin to confirm it. */
+  submittedReceipt: string | null;
+  submittedAt: string | null;
   accountReference: string;
   status: PlatformMpesaStatus;
   resultCode: number | null;
@@ -54,7 +61,7 @@ export interface PlatformMpesaPayment {
   createdAt: string;
 }
 
-const SELECT = 'id, organizationId, purpose, channel, planId, billingInterval, phone, amount, paidAmount, accountReference, status, resultCode, resultDesc, mpesaReceipt, checkoutRequestId, appliedAt, createdAt';
+const SELECT = 'id, organizationId, purpose, channel, planId, billingInterval, phone, amount, paidAmount, submittedReceipt, submittedAt, accountReference, status, resultCode, resultDesc, mpesaReceipt, checkoutRequestId, appliedAt, createdAt';
 /** Ask Safaricom directly once a prompt has had this long without a callback. */
 const QUERY_AFTER_MS = 20_000;
 /** A prompt on the phone times out after about a minute; past this, give up waiting. */
@@ -97,18 +104,21 @@ function c2bToken(): string | null {
   return process.env.PLATFORM_MPESA_C2B_TOKEN?.trim() || null;
 }
 
-/** True once the Paybill keys and the C2B token are both set. */
+/**
+ * True once the Paybill keys and the C2B token are both set, so Safaricom
+ * confirms Paybill payments by itself. Without it, they're confirmed by hand.
+ */
 export function isPlatformPaybillConfigured(): boolean {
   return isPlatformMpesaConfigured() && c2bToken() !== null;
 }
 
 /**
- * Whether this workspace can pay from its own M-Pesa menu: only once the C2B
- * token is set (and the URLs registered with it), since otherwise nothing
- * would tell us the payment arrived.
+ * Whether this workspace can pay from its own M-Pesa menu. Wherever the
+ * prompt works the Paybill does too: C2B confirms it if set up, otherwise
+ * the payer's M-Pesa code is confirmed by a super admin.
  */
 export function isPlatformPaybillFor(organizationId: string | null | undefined): boolean {
-  return isPlatformMpesaFor(organizationId) && isPlatformPaybillConfigured();
+  return isPlatformMpesaFor(organizationId);
 }
 
 /** Constant-time check of the token in a C2B URL. */
@@ -236,7 +246,6 @@ export async function startPlatformMpesaPayment(input: StartPlatformMpesaInput):
  * end up paying to a stale one.
  */
 async function startPaybillPayment(input: StartPlatformMpesaInput): Promise<PlatformMpesaPayment> {
-  if (!isPlatformPaybillFor(input.organizationId)) throw new PlatformMpesaError('Paying from your M-Pesa menu is not ready yet. Use the prompt instead.', 503, 'PAYBILL_NOT_READY');
   const amount = await amountFor(input);
   const planId = input.purpose === 'plan' ? input.planId ?? null : null;
 
@@ -390,6 +399,127 @@ export async function handlePlatformMpesaCallback(callbackToken: string, body: S
   return true;
 }
 
+/** An M-Pesa transaction code as it appears in the SMS: ten letters and digits. */
+export function normalizeMpesaCode(code: string | null | undefined): string | null {
+  const c = (code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return /^[A-Z0-9]{10}$/.test(c) ? c : null;
+}
+
+/**
+ * The payer says they paid to the Paybill and gives the M-Pesa code from
+ * their SMS. The payment stays pending until a super admin confirms it (or
+ * C2B does); super admins are emailed to check it.
+ */
+export async function submitPaybillReceipt(organizationId: string, id: string, code: string): Promise<PlatformMpesaPayment> {
+  const receipt = normalizeMpesaCode(code);
+  if (!receipt) throw new PlatformMpesaError('Enter the 10-character M-Pesa code from your SMS, like TLK1ABC234.', 400, 'INVALID_CODE');
+  const { data } = await supabaseAdmin.from('PlatformMpesaPayment').select(SELECT).eq('id', id).eq('organizationId', organizationId).maybeSingle();
+  const row = data as PlatformMpesaPayment | null;
+  if (!row) throw new PlatformMpesaError('Payment not found', 404);
+  if (row.status === 'success') return row;
+  if (row.channel !== 'paybill' || row.status !== 'pending') throw new PlatformMpesaError('This payment is closed. Start a new one.', 409, 'NOT_OPEN');
+
+  const { data: used } = await supabaseAdmin
+    .from('PlatformMpesaPayment')
+    .select('id')
+    .or(`submittedReceipt.eq.${receipt},mpesaReceipt.eq.${receipt}`)
+    .neq('id', row.id)
+    .limit(1);
+  if ((used as unknown[] | null)?.length) throw new PlatformMpesaError('That M-Pesa code has already been used for another payment.', 409, 'CODE_USED');
+
+  const { data: updated, error } = await supabaseAdmin
+    .from('PlatformMpesaPayment')
+    .update({ submittedReceipt: receipt, submittedAt: new Date().toISOString(), resultDesc: `We got M-Pesa code ${receipt} and are checking it.`, updatedAt: new Date().toISOString() })
+    .eq('id', row.id)
+    .select(SELECT)
+    .single();
+  if (error || !updated) {
+    // The unique index caught a code used at the same moment.
+    throw new PlatformMpesaError('That M-Pesa code has already been used for another payment.', 409, 'CODE_USED');
+  }
+  await emailSuperAdmins(updated as PlatformMpesaPayment).catch((err) => logger.warn('[platform-mpesa] could not email super admins', { error: err instanceof Error ? err.message : String(err) }));
+  return updated as PlatformMpesaPayment;
+}
+
+async function emailSuperAdmins(payment: PlatformMpesaPayment): Promise<void> {
+  const [{ data: admins }, organization] = await Promise.all([
+    supabaseAdmin.from('User').select('email').eq('role', 'super_admin'),
+    getOrganizationById(payment.organizationId),
+  ]);
+  const emails = ((admins ?? []) as { email?: string | null }[]).map((u) => u.email).filter((e): e is string => Boolean(e));
+  const what = `${payment.purpose === 'plan' ? 'plan' : 'online store'}, one ${payment.billingInterval === 'annually' ? 'year' : 'month'}`;
+  const summary = `${organization?.name ?? 'A workspace'} says it paid KES ${payment.amount.toLocaleString('en-KE')} to the Paybill (${what}), account no. ${payment.accountReference}, M-Pesa code ${payment.submittedReceipt}.`;
+  const link = `https://${ROOT_DOMAIN}/platform`;
+  for (const to of emails) {
+    await sendEmail({
+      to,
+      subject: `Confirm M-Pesa ${payment.submittedReceipt} · KES ${payment.amount.toLocaleString('en-KE')}`,
+      html: `
+        <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto;">
+          <h2>An M-Pesa payment needs confirming</h2>
+          <p>${summary}</p>
+          <p>Check it on the Paybill statement, then confirm or reject it under <a href="${link}">Platform → M-Pesa payments</a>. The plan is extended only once you confirm.</p>
+        </div>`.trim(),
+      text: `${summary} Check it on the Paybill statement, then confirm or reject it at ${link} (M-Pesa payments).`,
+    });
+  }
+}
+
+/**
+ * A super admin's verdict on a Paybill payment: 'confirm' extends the plan or
+ * add-on (once), 'reject' closes it with a reason. [receipt] lets them confirm
+ * money seen on the statement before the payer typed the code. The payer is
+ * emailed either way.
+ */
+export async function reviewPaybillPayment(input: { id: string; reviewedBy: string | null; action: 'confirm' | 'reject'; receipt?: string | null; reason?: string | null }): Promise<PlatformMpesaPayment> {
+  const { data } = await supabaseAdmin.from('PlatformMpesaPayment').select(SELECT).eq('id', input.id).maybeSingle();
+  const row = data as PlatformMpesaPayment | null;
+  if (!row) throw new PlatformMpesaError('Payment not found', 404);
+  if (row.channel !== 'paybill') throw new PlatformMpesaError('Only Paybill payments are confirmed by hand.', 409);
+  if (row.status === 'success') throw new PlatformMpesaError('Already paid.', 409, 'ALREADY_PAID');
+
+  if (input.action === 'reject') {
+    const reason = input.reason?.trim() || 'We could not find this payment on our Paybill statement.';
+    const settled = await settle(row.id, { status: 'failed', resultDesc: reason, confirmedBy: input.reviewedBy });
+    await emailPayer(row, false, reason).catch(() => {});
+    return settled ?? row;
+  }
+
+  const receipt = normalizeMpesaCode(input.receipt) ?? row.submittedReceipt;
+  if (!receipt) throw new PlatformMpesaError('Enter the M-Pesa code from the Paybill statement.', 400, 'INVALID_CODE');
+  const settled = await settle(row.id, { status: 'success', resultCode: 0, resultDesc: 'Paid to the Paybill (confirmed)', mpesaReceipt: receipt, paidAmount: row.amount, confirmedBy: input.reviewedBy });
+  if (!settled) throw new Error('Could not update the payment');
+  let applied = settled.appliedAt ? settled : await applyPayment(settled);
+  if (!applied) {
+    // Null also means someone else applied it at the same moment.
+    const { data: again } = await supabaseAdmin.from('PlatformMpesaPayment').select(SELECT).eq('id', row.id).maybeSingle();
+    applied = (again as PlatformMpesaPayment | null)?.appliedAt ? (again as PlatformMpesaPayment) : null;
+  }
+  if (!applied) throw new PlatformMpesaError('Marked paid, but extending the plan failed. Open the payment again to retry.', 500, 'NOT_APPLIED');
+  await emailPayer(applied, true).catch(() => {});
+  return applied;
+}
+
+async function emailPayer(payment: PlatformMpesaPayment, paid: boolean, reason?: string): Promise<void> {
+  const { data } = await supabaseAdmin.from('PlatformMpesaPayment').select('requestedBy').eq('id', payment.id).maybeSingle();
+  const userId = (data as { requestedBy?: string | null } | null)?.requestedBy;
+  if (!userId) return;
+  const { data: user } = await supabaseAdmin.from('User').select('email, name').eq('id', userId).maybeSingle();
+  const to = (user as { email?: string | null } | null)?.email;
+  if (!to) return;
+  const what = payment.purpose === 'plan' ? 'your RoyalTrack plan' : 'your online store';
+  const subject = paid ? `Payment received · KES ${payment.amount.toLocaleString('en-KE')}` : 'We could not confirm your M-Pesa payment';
+  const body = paid
+    ? `We've received KES ${payment.amount.toLocaleString('en-KE')} (M-Pesa ${payment.mpesaReceipt}) for ${what}. It's active now. Thank you!`
+    : `We couldn't confirm your payment for ${what} (account no. ${payment.accountReference}): ${reason} If you did pay, reply with your M-Pesa SMS and we'll sort it out.`;
+  await sendEmail({
+    to,
+    subject,
+    html: `<div style="font-family: sans-serif; max-width: 480px; margin: 0 auto;"><h2>${subject}</h2><p>${body}</p></div>`,
+    text: body,
+  });
+}
+
 /** Safaricom's C2B confirmation/validation body for a payment to the Paybill. */
 export interface C2BBody {
   TransactionType?: string;
@@ -489,7 +619,7 @@ export async function handlePaybillConfirmation(body: C2BBody): Promise<'applied
   return 'applied';
 }
 
-type Outcome = { status: PlatformMpesaStatus; resultCode?: number | null; resultDesc?: string | null; mpesaReceipt?: string | null; paidAmount?: number | null };
+type Outcome = { status: PlatformMpesaStatus; resultCode?: number | null; resultDesc?: string | null; mpesaReceipt?: string | null; paidAmount?: number | null; confirmedBy?: string | null };
 
 async function settle(id: string, outcome: Outcome): Promise<PlatformMpesaPayment | null> {
   const { data } = await supabaseAdmin
