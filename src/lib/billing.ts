@@ -55,6 +55,8 @@ export interface PlatformMpesaPayment {
   paidAmount: number | null;
   /** RoyalTrack's Paybill, the "Business no." to pay to. */
   paybillNumber: string | null;
+  /** The M-Pesa code the payer gave for a Paybill payment, while we check it. */
+  submittedReceipt: string | null;
   accountReference: string;
   status: 'pending' | 'success' | 'failed' | 'cancelled';
   resultDesc: string | null;
@@ -75,6 +77,11 @@ export function startMpesaPayment(
 
 export function getMpesaPayment(token: string | null | undefined, id: string) {
   return request<PlatformMpesaPayment>(`/api/portal/billing/mpesa/${encodeURIComponent(id)}`, token);
+}
+
+/** After paying to the Paybill: the code from the M-Pesa SMS, for us to confirm. */
+export function submitMpesaCode(token: string | null | undefined, id: string, mpesaCode: string) {
+  return request<PlatformMpesaPayment>(`/api/portal/billing/mpesa/${encodeURIComponent(id)}`, token, { method: 'POST', body: JSON.stringify({ mpesaCode }) });
 }
 
 export interface SubscriptionSnapshot {

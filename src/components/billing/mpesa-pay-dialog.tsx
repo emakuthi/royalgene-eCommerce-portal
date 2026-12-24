@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { getMpesaPayment, startMpesaPayment, type PlatformMpesaPayment } from '@/lib/billing';
+import { getMpesaPayment, startMpesaPayment, submitMpesaCode, type PlatformMpesaPayment } from '@/lib/billing';
 
 const POLL_MS = 3000;
 /** Someone paying from their own menu takes a minute or more; no need to ask as often. */
@@ -18,8 +18,9 @@ type Mode = 'stk' | 'paybill';
  * Pays one period of a plan or the online store add-on to RoyalTrack's
  * Paybill: either the admin enters their number and approves the prompt on
  * their phone, or (with `paybill`) they get the Paybill number, an account
- * no. and the amount to pay from their own M-Pesa menu. Either way this waits
- * until M-Pesa confirms the payment and then says so.
+ * no. and the amount to pay from their own M-Pesa menu, then give the code
+ * from their M-Pesa SMS. Either way this waits until the payment is
+ * confirmed (by M-Pesa, or by us checking the code) and then says so.
  */
 export default function MpesaPayDialog({
   token,
@@ -148,7 +149,7 @@ export default function MpesaPayDialog({
         )}
 
         {status === 'pending' && payment?.channel === 'paybill' && (
-          <PaybillDetails payment={payment} />
+          <PaybillDetails token={token} payment={payment} onUpdate={setPayment} />
         )}
 
         {status === 'pending' && payment?.channel !== 'paybill' && (
@@ -192,8 +193,19 @@ export default function MpesaPayDialog({
   );
 }
 
-function PaybillDetails({ payment }: { payment: PlatformMpesaPayment }) {
+function PaybillDetails({ token, payment, onUpdate }: { token: string | null; payment: PlatformMpesaPayment; onUpdate: (p: PlatformMpesaPayment) => void }) {
+  const [code, setCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const due = payment.amount - (payment.paidAmount ?? 0);
+  const sendCode = async () => {
+    setSubmitting(true);
+    setCodeError(null);
+    const res = await submitMpesaCode(token, payment.id, code);
+    setSubmitting(false);
+    if (res.success && res.data) onUpdate(res.data);
+    else setCodeError(res.error || 'Couldn\'t send the code. Try again.');
+  };
   const rows: [string, string][] = [
     ['Business no.', payment.paybillNumber ?? '—'],
     ['Account no.', payment.accountReference],
@@ -225,13 +237,28 @@ function PaybillDetails({ payment }: { payment: PlatformMpesaPayment }) {
         ))}
       </dl>
       {payment.paidAmount ? <p className="text-xs text-amber-700 dark:text-amber-300">{payment.resultDesc}</p> : null}
-      <p className="flex items-start gap-2 text-sm">
-        <Loader2 className="h-4 w-4 mt-0.5 shrink-0 animate-spin" />
-        <span>Waiting for your payment. This changes by itself as soon as M-Pesa confirms it.</span>
-      </p>
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        Use this exact account no. You can close this window; the payment still counts when it arrives.
-      </p>
+      {payment.submittedReceipt ? (
+        <>
+          <p className="flex items-start gap-2 text-sm">
+            <Loader2 className="h-4 w-4 mt-0.5 shrink-0 animate-spin" />
+            <span>We got M-Pesa code <span className="font-mono font-semibold">{payment.submittedReceipt}</span> and are checking it. This changes by itself once it&apos;s confirmed.</span>
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">You can close this window. We&apos;ll email you when your payment is confirmed.</p>
+        </>
+      ) : (
+        <form
+          className="space-y-2"
+          onSubmit={(e) => { e.preventDefault(); if (!submitting && code.trim()) sendCode(); }}
+        >
+          <label className="block text-xs text-gray-500">Paid? Enter the M-Pesa code from your SMS</label>
+          <div className="flex gap-2">
+            <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="e.g. TLK1ABC234" maxLength={14} autoCapitalize="characters" className="font-mono" />
+            <Button type="submit" disabled={submitting || !code.trim()}>{submitting ? 'Sending…' : 'I\'ve paid'}</Button>
+          </div>
+          {codeError && <p className="text-sm text-red-600">{codeError}</p>}
+          <p className="text-xs text-gray-500 dark:text-gray-400">Use this exact account no. so we can match your payment.</p>
+        </form>
+      )}
     </div>
   );
 }
