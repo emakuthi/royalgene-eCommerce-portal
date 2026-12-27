@@ -102,14 +102,17 @@ function PlanCell({ org }: { org: OrganizationWithCounts }) {
   }
   const sub = org.subscription;
   if (!sub) return <div className="text-sm text-gray-500 dark:text-gray-400">No subscription</div>;
+  // A trial row can stay 'trialing' after its end date until the daily check moves it on.
+  const trialOver = sub.status === 'trialing' && Boolean(sub.trialEnd) && Date.parse(sub.trialEnd as string) < Date.now();
   const detail =
-    sub.status === 'trialing' ? `Trial · ends ${shortDate(sub.trialEnd)}`
+    trialOver ? `Trial ended ${shortDate(sub.trialEnd)}`
+      : sub.status === 'trialing' ? `Trial · ends ${shortDate(sub.trialEnd)}`
       : sub.status === 'active' ? `Paid to ${shortDate(org.paidThrough ?? sub.currentPeriodEnd)}`
         : sub.status === 'expired' ? 'Trial ended'
           : sub.status === 'past_due' ? 'Payment overdue'
             : sub.status === 'suspended' ? 'Suspended'
               : 'Cancelled';
-  const tone = sub.status === 'trialing' || sub.status === 'active' ? 'text-gray-500 dark:text-gray-400' : 'text-red-600 dark:text-red-400';
+  const tone = !trialOver && (sub.status === 'trialing' || sub.status === 'active') ? 'text-gray-500 dark:text-gray-400' : 'text-red-600 dark:text-red-400';
   return (
     <div className="text-sm text-gray-900 dark:text-white whitespace-nowrap">
       {sub.planName ?? 'No plan'}
