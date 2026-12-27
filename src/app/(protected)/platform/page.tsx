@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, Building2, CheckCircle2, Clock, Database, Globe, HardDrive, Package, PauseCircle, Plus, Receipt, RotateCcw, Settings2, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -169,20 +168,45 @@ function ServerDiskBar({ disk, loading }: { disk: PlatformCapacity['serverDisk']
   );
 }
 
-function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+function Section({ title, description, actions, children }: { title: string; description?: string; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl border border-[hsl(var(--border))] overflow-hidden">
-      <div className="px-6 py-5 border-b border-[hsl(var(--border))]">
-        <h2 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h2>
-        {description && <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">{description}</p>}
+      <div className="px-4 sm:px-6 py-5 border-b border-[hsl(var(--border))] flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h2>
+          {description && <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">{description}</p>}
+        </div>
+        {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
       </div>
-      <div className="px-6 py-5">{children}</div>
+      <div className="px-4 sm:px-6 py-5">{children}</div>
     </div>
   );
 }
 
+const TABS = [
+  { id: 'workspaces', label: 'Workspaces', icon: Building2 },
+  { id: 'payments', label: 'Payments', icon: Receipt },
+  { id: 'plans', label: 'Plans', icon: Package },
+  { id: 'settings', label: 'Settings', icon: Settings2 },
+  { id: 'system', label: 'System', icon: HardDrive },
+] as const;
+type TabId = (typeof TABS)[number]['id'];
+const isTabId = (v: string | null): v is TabId => TABS.some((t) => t.id === v);
+
 function PlatformAdminConsole() {
   const { token } = useHydratedAuth();
+  const [tab, setTab] = useState<TabId>('workspaces');
+  // ?tab= keeps the open tab across reloads and makes a tab linkable.
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('tab');
+    if (isTabId(fromUrl)) setTab(fromUrl);
+  }, []);
+  const openTab = (next: TabId) => {
+    setTab(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', next);
+    window.history.replaceState(null, '', url);
+  };
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<PlatformOverview | null>(null);
   const [capacity, setCapacity] = useState<PlatformCapacity | null>(null);
@@ -563,7 +587,7 @@ function PlatformAdminConsole() {
     if (res.success && res.data) {
       setManageDomain(res.data);
       applyOrgUpdate({ ...manageOrg, customDomain: res.data.domain, customDomainStatus: res.data.status } as Organization);
-      toast.success('Domain added — share the DNS records below with the tenant');
+      toast.success('Domain added — share the DNS records below with the workspace owner');
     } else {
       toast.error(res.error || 'Failed to add domain');
     }
@@ -607,7 +631,7 @@ function PlatformAdminConsole() {
       void loadAll();
       if (showDeleted) void loadDeleted();
     } else {
-      toast.error(res.error || 'Failed to delete tenant');
+      toast.error(res.error || 'Failed to delete workspace');
     }
     setOrgBusyId(null);
   };
@@ -620,7 +644,7 @@ function PlatformAdminConsole() {
       void loadAll();
       void loadDeleted();
     } else {
-      toast.error(res.error || 'Failed to restore tenant');
+      toast.error(res.error || 'Failed to restore workspace');
     }
     setOrgBusyId(null);
   };
@@ -646,8 +670,8 @@ function PlatformAdminConsole() {
     <div className="w-full">
       <PortalHeader
         backHref="/dashboard"
-        title="Platform Admin"
-        description="Cross-tenant overview: manage organizations, plans, and self-onboarding"
+        title="Platform admin"
+        description="Every workspace on RoyalTrack: their plans, payments and the settings that apply to all of them"
         breadcrumbs={[{ label: 'Portal', href: '/dashboard' }, { label: 'Platform' }]}
       />
 
@@ -663,25 +687,47 @@ function PlatformAdminConsole() {
         )}
 
         {/* Overview */}
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
-          <StatCard title="Organizations" value={loading ? '-' : overview?.totalOrganizations ?? 0} icon={<Building2 className="h-8 w-8 text-pink-700" />} />
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+          <StatCard title="Workspaces" value={loading ? '-' : overview?.totalOrganizations ?? 0} icon={<Building2 className="h-8 w-8 text-pink-700" />} />
           <StatCard title="Active" value={loading ? '-' : overview?.organizationsByStatus.active ?? 0} icon={<CheckCircle2 className="h-8 w-8 text-emerald-600" />} />
-          <StatCard title="Pending Verification" value={loading ? '-' : overview?.organizationsByStatus.pending_verification ?? 0} icon={<Clock className="h-8 w-8 text-amber-500" />} />
+          <StatCard title="Pending" value={loading ? '-' : overview?.organizationsByStatus.pending_verification ?? 0} icon={<Clock className="h-8 w-8 text-amber-500" />} />
           <StatCard title="Suspended" value={loading ? '-' : overview?.organizationsByStatus.suspended ?? 0} icon={<PauseCircle className="h-8 w-8 text-red-600" />} />
-          <StatCard title="Total Users" value={loading ? '-' : overview?.totalUsers ?? 0} icon={<Users className="h-8 w-8 text-sky-600" />} />
-          <StatCard title="Total Shops" value={loading ? '-' : overview?.totalShops ?? 0} icon={<ShieldCheck className="h-8 w-8 text-violet-600" />} />
+          <StatCard title="Users" value={loading ? '-' : overview?.totalUsers ?? 0} icon={<Users className="h-8 w-8 text-sky-600" />} />
+          <StatCard title="Shops" value={loading ? '-' : overview?.totalShops ?? 0} icon={<ShieldCheck className="h-8 w-8 text-violet-600" />} />
         </div>
 
-        {/* Capacity — application-metered cross-tenant usage */}
+        <div className="relative border-b border-[hsl(var(--border))]">
+          <div aria-hidden className="pointer-events-none absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-[hsl(var(--background))] sm:hidden" />
+          <div role="tablist" aria-label="Platform sections" className="flex gap-1 overflow-x-auto scrollbar-none -mb-px pr-8 sm:pr-0">
+            {TABS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={(e) => { openTab(id); e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); }}
+                className={`flex items-center gap-2 px-4 py-3 text-sm font-medium whitespace-nowrap border-b-2 transition-colors
+                  ${tab === id
+                    ? 'border-[hsl(var(--primary))] text-[hsl(var(--primary))]'
+                    : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:border-gray-300'}`}
+              >
+                <Icon className="h-4 w-4" />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {tab === 'system' && (
         <Section
           title="Capacity"
           description="Usage across every tenant, and the VPS disk they all share. You're emailed every day once the disk is 80% full."
         >
           <ServerDiskBar disk={capacity?.serverDisk ?? null} loading={loading} />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-            <StatCard title="Total Products" value={loading ? '-' : capacity?.totalProducts ?? 0} icon={<Package className="h-8 w-8 text-indigo-600" />} />
-            <StatCard title="Transactions This Month" value={loading ? '-' : (capacity?.monthlyTransactions ?? 0).toLocaleString()} icon={<Receipt className="h-8 w-8 text-teal-600" />} />
-            <StatCard title="Total Storage Used" value={loading ? '-' : formatBytes(capacity?.totalStorageBytes ?? 0)} icon={<Database className="h-8 w-8 text-orange-600" />} />
+            <StatCard title="Products" value={loading ? '-' : capacity?.totalProducts ?? 0} icon={<Package className="h-8 w-8 text-indigo-600" />} />
+            <StatCard title="Transactions this month" value={loading ? '-' : (capacity?.monthlyTransactions ?? 0).toLocaleString()} icon={<Receipt className="h-8 w-8 text-teal-600" />} />
+            <StatCard title="Storage used" value={loading ? '-' : formatBytes(capacity?.totalStorageBytes ?? 0)} icon={<Database className="h-8 w-8 text-orange-600" />} />
           </div>
 
           <div>
@@ -721,9 +767,11 @@ function PlatformAdminConsole() {
             )}
           </div>
         </Section>
+        )}
 
+        {tab === 'settings' && (<>
         {/* Self-onboarding toggle */}
-        <Section title="Self-Onboarding" description="Whether new customers can create their own workspace at /signup without your involvement">
+        <Section title="Self sign-up" description="Whether new customers can create their own workspace at /signup without your involvement">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-gray-900 dark:text-white">
@@ -757,7 +805,7 @@ function PlatformAdminConsole() {
         </Section>
 
         {/* Force update */}
-        <Section title="Force App Update" description="Block app builds older than a minimum version until the user updates — Play Store installs are sent to Google Play, direct installs download the new APK. Only require a build once it is live on Google Play, or Play users will have nothing to update to.">
+        <Section title="Force app update" description="Block app builds older than a minimum version until the user updates — Play Store installs are sent to Google Play, direct installs download the new APK. Only require a build once it is live on Google Play, or Play users will have nothing to update to.">
           <div className="space-y-3">
             <p className="text-sm font-medium text-gray-900 dark:text-white">
               {minAppVersionCode > 0 ? `Builds older than ${minAppVersionCode} must update` : 'No minimum — every build can be used'}
@@ -872,25 +920,28 @@ function PlatformAdminConsole() {
         <Section title="WhatsApp" description="The WhatsApp Business account owners' daily reports are sent from. Fill this in when the provider gives you the number.">
           <WhatsappPanel token={token} />
         </Section>
+        </>)}
+
+        {tab === 'payments' && (<>
         <Section title="Online store add-on" description="What workspaces pay for their website on top of their plan (Enterprise includes it). Exempt a workspace from its usage panel below.">
           <AddonPricePanel token={token} />
         </Section>
         <Section title="M-Pesa payments" description="Plans and online stores paid to the RoyalTrack Paybill, by prompt or from the payer's own M-Pesa menu, newest first.">
           <MpesaPaymentsPanel token={token} />
         </Section>
+        </>)}
 
-        {/* Organizations */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle>Organizations</CardTitle>
-              <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 cursor-pointer">
-                Show deleted
-                <Toggle checked={showDeleted} onChange={setShowDeleted} />
-              </label>
-            </div>
-          </CardHeader>
-          <CardContent>
+        {tab === 'workspaces' && (
+        <Section
+          title="Workspaces"
+          description="Open Subscription to change a plan or trial, Manage for name, domain, people, suspending or deleting."
+          actions={(
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 cursor-pointer">
+              Show deleted
+              <Toggle checked={showDeleted} onChange={setShowDeleted} />
+            </label>
+          )}
+        >
             <div className="flex flex-wrap items-center gap-2 mb-3">
               <Input
                 value={orgFilter.query ?? ''}
@@ -933,7 +984,7 @@ function PlatformAdminConsole() {
               <table className="w-full">
                 <thead>
                   <tr className="text-left text-sm text-gray-500 dark:text-gray-400 border-b border-[hsl(var(--border))]">
-                    <th className="py-3">Organization</th>
+                    <th className="py-3">Workspace</th>
                     <th className="py-3">Status</th>
                     <th className="py-3">Plan</th>
                     <th className="py-3 pr-3">Users</th>
@@ -1002,7 +1053,7 @@ function PlatformAdminConsole() {
                   {!loading && shownOrganizations.length === 0 && (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
-                        {organizations.length === 0 ? 'No organizations yet.' : 'No workspace matches this search.'}
+                        {organizations.length === 0 ? 'No workspaces yet.' : 'No workspace matches this search.'}
                       </td>
                     </tr>
                   )}
@@ -1012,11 +1063,11 @@ function PlatformAdminConsole() {
 
             {showDeleted && (
               <div className="mt-6 border-t border-[hsl(var(--border))] pt-4">
-                <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-3">Deleted tenants</h3>
+                <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-3">Deleted workspaces</h3>
                 {deletedLoading ? (
                   <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
                 ) : deletedOrgs.length === 0 ? (
-                  <p className="text-sm text-gray-500 dark:text-gray-400">No deleted tenants.</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">No deleted workspaces.</p>
                 ) : (
                   <div className="space-y-2">
                     {deletedOrgs.map((org) => (
@@ -1047,24 +1098,24 @@ function PlatformAdminConsole() {
                 )}
               </div>
             )}
-          </CardContent>
-        </Card>
+        </Section>
+        )}
 
-        {/* Plans */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle>Plans</CardTitle>
+        {tab === 'plans' && (<>
+        <Section
+          title="Plans"
+          description="What workspaces can subscribe to. Prices can't change once a plan has Paystack codes; create a new plan instead."
+          actions={(
             <Button size="sm" onClick={() => setPlanDialogOpen(true)}>
-              <Plus className="h-4 w-4 mr-1" /> New Plan
+              <Plus className="h-4 w-4 mr-1" /> New plan
             </Button>
-          </CardHeader>
-          <CardContent>
+          )}
+        >
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
                   <tr className="text-left text-sm text-gray-500 dark:text-gray-400 border-b border-[hsl(var(--border))]">
                     <th className="py-3">Plan</th>
-                    <th className="py-3">Tier</th>
                     <th className="py-3">Monthly</th>
                     <th className="py-3">Annual</th>
                     <th className="py-3">Paystack</th>
@@ -1079,7 +1130,6 @@ function PlatformAdminConsole() {
                         <div className="font-medium text-gray-900 dark:text-white">{plan.name}</div>
                         {plan.description && <div className="text-xs text-gray-500 dark:text-gray-400">{plan.description}</div>}
                       </td>
-                      <td className="py-4 text-gray-600 dark:text-gray-300">{plan.tier}</td>
                       <td className="py-4 text-gray-600 dark:text-gray-300">{formatKes(plan.monthlyPriceKobo)}</td>
                       <td className="py-4 text-gray-600 dark:text-gray-300">{formatKes(plan.annualPriceKobo)}</td>
                       <td className="py-4">
@@ -1130,7 +1180,7 @@ function PlatformAdminConsole() {
                   ))}
                   {!loading && plans.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                      <td colSpan={6} className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
                         No plans yet — create one to let tenants subscribe.
                       </td>
                     </tr>
@@ -1138,19 +1188,19 @@ function PlatformAdminConsole() {
                 </tbody>
               </table>
             </div>
-          </CardContent>
-        </Card>
+        </Section>
 
         {/* Entitlements matrix editor for the plan selected above */}
         {entitlementsPlanId && (
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0">
-              <CardTitle>Entitlements — {plans.find((p) => p.id === entitlementsPlanId)?.name}</CardTitle>
+          <Section
+            title={`What ${plans.find((p) => p.id === entitlementsPlanId)?.name ?? 'this plan'} includes`}
+            description="Features switched on and the limits for every workspace on this plan. Leave a limit empty for unlimited."
+            actions={(
               <Button size="sm" disabled={entitlementsSaving || entitlementsLoading} onClick={saveEntitlements}>
                 {entitlementsSaving ? 'Saving…' : 'Save changes'}
               </Button>
-            </CardHeader>
-            <CardContent>
+            )}
+          >
               {entitlementsLoading ? (
                 <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
               ) : (
@@ -1205,21 +1255,21 @@ function PlatformAdminConsole() {
                   </div>
                 </div>
               )}
-            </CardContent>
-          </Card>
+          </Section>
         )}
+        </>)}
       </div>
 
       {/* Create Plan Dialog */}
       <Dialog open={planDialogOpen} onOpenChange={setPlanDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create Plan</DialogTitle>
+            <DialogTitle>Create plan</DialogTitle>
             <DialogDescription>Prices are in KES. Paystack plan codes are minted automatically if billing is configured.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreatePlan} className="space-y-4 mt-1">
             <div>
-              <Label>Plan Name *</Label>
+              <Label>Plan name *</Label>
               <Input value={newPlan.name} onChange={(e) => setNewPlan((p) => ({ ...p, name: e.target.value }))} placeholder="e.g. Pro" />
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -1247,36 +1297,36 @@ function PlatformAdminConsole() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label>Monthly Price (KES) *</Label>
+                <Label>Monthly price (KES) *</Label>
                 <Input type="number" min="0" step="0.01" value={newPlan.monthlyPriceKes} onChange={(e) => setNewPlan((p) => ({ ...p, monthlyPriceKes: e.target.value }))} placeholder="1500" />
               </div>
               <div>
-                <Label>Annual Price (KES) *</Label>
+                <Label>Annual price (KES) *</Label>
                 <Input type="number" min="0" step="0.01" value={newPlan.annualPriceKes} onChange={(e) => setNewPlan((p) => ({ ...p, annualPriceKes: e.target.value }))} placeholder="15000" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label>Monthly Price (USD, display-only)</Label>
+                <Label>Monthly price (USD, shown only)</Label>
                 <Input type="number" min="0" step="0.01" value={newPlan.monthlyPriceUsd} onChange={(e) => setNewPlan((p) => ({ ...p, monthlyPriceUsd: e.target.value }))} placeholder="12" />
               </div>
               <div>
-                <Label>Annual Price (USD, display-only)</Label>
+                <Label>Annual price (USD, shown only)</Label>
                 <Input type="number" min="0" step="0.01" value={newPlan.annualPriceUsd} onChange={(e) => setNewPlan((p) => ({ ...p, annualPriceUsd: e.target.value }))} placeholder="120" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label>Max Shops</Label>
+                <Label>Max shops</Label>
                 <Input type="number" min="0" value={newPlan.maxShops} onChange={(e) => setNewPlan((p) => ({ ...p, maxShops: e.target.value }))} placeholder="Unlimited" />
               </div>
               <div>
-                <Label>Max Users</Label>
+                <Label>Max users</Label>
                 <Input type="number" min="0" value={newPlan.maxUsers} onChange={(e) => setNewPlan((p) => ({ ...p, maxUsers: e.target.value }))} placeholder="Unlimited" />
               </div>
             </div>
             <div className="flex gap-3 pt-1">
-              <Button type="submit" className="flex-1" disabled={creatingPlan}>{creatingPlan ? 'Creating...' : 'Create Plan'}</Button>
+              <Button type="submit" className="flex-1" disabled={creatingPlan}>{creatingPlan ? 'Creating…' : 'Create plan'}</Button>
               <Button variant="outline" type="button" onClick={() => setPlanDialogOpen(false)}>Cancel</Button>
             </div>
           </form>
@@ -1287,7 +1337,7 @@ function PlatformAdminConsole() {
       <Dialog open={Boolean(subDialogOrg)} onOpenChange={(open) => !open && setSubDialogOrg(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Manage subscription — {subDialogOrg?.name}</DialogTitle>
+            <DialogTitle>{subDialogOrg?.name}: subscription</DialogTitle>
             <DialogDescription>Assigning a plan or reactivating makes the subscription active straight away.</DialogDescription>
           </DialogHeader>
           <div className="space-y-5 mt-1">
@@ -1362,7 +1412,7 @@ function PlatformAdminConsole() {
       <Dialog open={Boolean(manageOrg)} onOpenChange={(open) => !open && setManageOrg(null)}>
         <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Manage tenant — {manageOrg?.name}</DialogTitle>
+            <DialogTitle>Manage {manageOrg?.name}</DialogTitle>
             <DialogDescription>
               {manageOrg?.slug}.{rootDomain}
             </DialogDescription>
@@ -1468,7 +1518,7 @@ function PlatformAdminConsole() {
               {/* Danger zone */}
               {manageOrg.id !== DEFAULT_ORGANIZATION_ID && (
                 <div className="rounded-lg border border-red-200 dark:border-red-900/50 p-4">
-                  <p className="text-sm font-medium text-red-700 dark:text-red-400">Delete tenant</p>
+                  <p className="text-sm font-medium text-red-700 dark:text-red-400">Delete workspace</p>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-3">
                     Marks the workspace deleted, blocks all logins and releases its domain. Recoverable from
                     &ldquo;Show deleted&rdquo;. Permanent deletion is a separate step.
@@ -1481,12 +1531,12 @@ function PlatformAdminConsole() {
                     onClick={() => setConfirmAsk({
                       title: `Delete ${manageOrg.name}?`,
                       body: 'Blocks all sign-ins and releases its domain. You can restore it from "Show deleted".',
-                      action: 'Delete tenant',
+                      action: 'Delete workspace',
                       danger: true,
                       run: () => softDeleteOrg(manageOrg),
                     })}
                   >
-                    <Trash2 className="h-4 w-4 mr-1" /> Delete tenant
+                    <Trash2 className="h-4 w-4 mr-1" /> Delete workspace
                   </Button>
                 </div>
               )}
