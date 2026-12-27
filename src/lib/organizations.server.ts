@@ -130,6 +130,15 @@ export interface OrganizationWithCounts extends Organization {
   lastSeenAt: string | null;
   /** The workspace admins' emails, for search. */
   adminEmails: string[];
+  /** What the workspace is actually billed on. Limits come from this, not from planTier. */
+  subscription: OrganizationSubscriptionSummary | null;
+}
+
+export interface OrganizationSubscriptionSummary {
+  planName: string | null;
+  status: string;
+  trialEnd: string | null;
+  currentPeriodEnd: string | null;
 }
 
 /** Platform-admin view: every organization, with per-org user/shop counts. */
@@ -144,6 +153,8 @@ export async function listOrganizations(opts: { includeDeleted?: boolean } = {})
   const { data: orgs, error } = await query;
 
   if (error || !orgs) return [];
+
+  const subscriptions = await subscriptionsByOrganization((orgs as Organization[]).map((o) => o.id));
 
   const withCounts = await Promise.all(
     (orgs as Organization[]).map(async (org) => {
@@ -174,11 +185,31 @@ export async function listOrganizations(opts: { includeDeleted?: boolean } = {})
           (lastDevice.data as { lastActiveAt?: string } | null)?.lastActiveAt,
         ),
         adminEmails: userRows.filter((u) => u.role === 'admin' && u.email).map((u) => u.email as string),
+        subscription: subscriptions.get(org.id) ?? null,
       };
     }),
   );
 
   return withCounts;
+}
+
+async function subscriptionsByOrganization(organizationIds: string[]): Promise<Map<string, OrganizationSubscriptionSummary>> {
+  const byOrg = new Map<string, OrganizationSubscriptionSummary>();
+  if (!organizationIds.length) return byOrg;
+  const [{ data: subs }, { data: plans }] = await Promise.all([
+    supabaseAdmin.from('TenantSubscription').select('organizationId, planId, status, trialEnd, currentPeriodEnd').in('organizationId', organizationIds),
+    supabaseAdmin.from('PlatformPlan').select('id, name'),
+  ]);
+  const planName = new Map(((plans ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
+  for (const sub of (subs ?? []) as { organizationId: string; planId: string | null; status: string; trialEnd: string | null; currentPeriodEnd: string | null }[]) {
+    byOrg.set(sub.organizationId, {
+      planName: sub.planId ? planName.get(sub.planId) ?? null : null,
+      status: sub.status,
+      trialEnd: sub.trialEnd,
+      currentPeriodEnd: sub.currentPeriodEnd,
+    });
+  }
+  return byOrg;
 }
 
 function latestOf(...dates: (string | null | undefined)[]): string | null {
@@ -332,7 +363,8 @@ export interface PlatformOverview {
 
 /** Platform-wide stats, cross-tenant — for the super_admin overview tiles. */
 export async function getPlatformOverview(): Promise<PlatformOverview> {
-  const { data: orgs } = await supabaseAdmin.from('Organization').select('status');
+  // Soft-deleted workspaces are out of the table, so they stay out of the totals too.
+  const { data: orgs } = await supabaseAdmin.from('Organization').select('id, status').is('deletedAt', null);
   const organizationsByStatus: Record<Organization['status'], number> = {
     pending_verification: 0,
     active: 0,
@@ -343,10 +375,13 @@ export async function getPlatformOverview(): Promise<PlatformOverview> {
     organizationsByStatus[row.status] = (organizationsByStatus[row.status] ?? 0) + 1;
   }
 
-  const [{ count: totalUsers }, { count: totalShops }] = await Promise.all([
-    supabaseAdmin.from('User').select('*', { count: 'exact', head: true }),
-    supabaseAdmin.from('Shop').select('*', { count: 'exact', head: true }),
-  ]);
+  const liveIds = ((orgs ?? []) as Array<{ id: string }>).map((o) => o.id);
+  const [{ count: totalUsers }, { count: totalShops }] = liveIds.length
+    ? await Promise.all([
+      supabaseAdmin.from('User').select('*', { count: 'exact', head: true }).in('organizationId', liveIds),
+      supabaseAdmin.from('Shop').select('*', { count: 'exact', head: true }).in('organizationId', liveIds),
+    ])
+    : [{ count: 0 }, { count: 0 }];
 
   return {
     totalOrganizations: orgs?.length ?? 0,

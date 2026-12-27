@@ -19,6 +19,8 @@ export interface OrganizationWithCounts extends Organization {
   lastSaleAt?: string | null;
   lastSeenAt?: string | null;
   adminEmails?: string[];
+  /** What the workspace is actually billed on. Limits come from this, not from planTier. */
+  subscription?: { planName: string | null; status: string; trialEnd: string | null; currentPeriodEnd: string | null } | null;
 }
 
 /** How a workspace is being used: in use (a sale or sign-in in the last 30 days), quiet, or never used (no products and no sales). */

@@ -107,8 +107,15 @@ export function MpesaPaymentsPanel({ token }: { token: string | null | undefined
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!data) return <Loader2 className="h-4 w-4 animate-spin text-gray-400" />;
 
+  const toReview = data.payments.filter((p) => p.channel === 'paybill' && p.status === 'pending' && p.submittedReceipt).length;
+
   return (
     <div className="space-y-3">
+      {toReview > 0 && (
+        <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+          {toReview === 1 ? '1 Paybill payment is' : `${toReview} Paybill payments are`} waiting for you. Check the code against the Paybill statement, then Confirm or Reject it below.
+        </p>
+      )}
       <p className="text-sm text-gray-600 dark:text-gray-300">
         {data.environment === 'production'
           ? 'Live: M-Pesa plan payments go to the RoyalTrack Paybill.'
@@ -120,8 +127,11 @@ export function MpesaPaymentsPanel({ token }: { token: string | null | undefined
         <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
           {data.paybillReady ? (
             <>
-              <span>Payers can also pay from their own M-Pesa menu to Paybill {data.paybillNumber}; Safaricom confirms those once the URLs are registered (once per short code; re-registering on live keys needs Safaricom support).</span>
-              <Button size="sm" variant="outline" disabled={registering} onClick={registerUrls}>{registering ? 'Registering…' : 'Register Paybill URLs'}</Button>
+              <span>
+                Payers can also pay to Paybill {data.paybillNumber} from their own M-Pesa menu. Once Safaricom has C2B on for the app, those confirm
+                themselves; until then the payer sends the M-Pesa code and you confirm it below.
+              </span>
+              <Button size="sm" variant="outline" disabled={registering} onClick={registerUrls}>{registering ? 'Registering…' : 'Register with Safaricom'}</Button>
             </>
           ) : (
             <span>Payers can also pay from their own M-Pesa menu to Paybill {data.paybillNumber} and give the M-Pesa code. Check each code against the Paybill statement, then Confirm it below to extend their plan.</span>
@@ -180,7 +190,9 @@ export function MpesaPaymentsPanel({ token }: { token: string | null | undefined
                     {p.status !== 'success' && p.resultDesc && <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{p.resultDesc}</div>}
                     {p.channel === 'paybill' && p.status === 'pending' && <ReviewControls payment={p} onReview={review} />}
                   </td>
-                  <td className="py-2 font-mono text-xs">{p.mpesaReceipt ?? `acc ${p.accountReference}`}</td>
+                  <td className="py-2 font-mono text-xs">
+                    {p.mpesaReceipt ?? (p.status === 'pending' ? <span className="text-gray-500 dark:text-gray-400">acc {p.accountReference}</span> : '—')}
+                  </td>
                 </tr>
               ))}
             </tbody>

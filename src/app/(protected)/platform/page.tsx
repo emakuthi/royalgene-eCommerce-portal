@@ -94,7 +94,32 @@ const USAGE_STYLE = {
   unused: 'text-gray-500 dark:text-gray-400',
 } as const;
 
-const shortDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: '2-digit' }) : '—');
+const shortDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+
+/** What the workspace is really billed on: limits come from its subscription, not from planTier. */
+function PlanCell({ org }: { org: OrganizationWithCounts }) {
+  if (org.planTier === 'legacy') {
+    return <div className="text-sm text-gray-900 dark:text-white">Exempt<div className="text-xs text-gray-500 dark:text-gray-400">Not billed</div></div>;
+  }
+  const sub = org.subscription;
+  if (!sub) return <div className="text-sm text-gray-500 dark:text-gray-400">No subscription</div>;
+  const detail =
+    sub.status === 'trialing' ? `Trial · ends ${shortDate(sub.trialEnd)}`
+      : sub.status === 'active' ? `Paid to ${shortDate(org.paidThrough ?? sub.currentPeriodEnd)}`
+        : sub.status === 'expired' ? 'Trial ended'
+          : sub.status === 'past_due' ? 'Payment overdue'
+            : sub.status === 'suspended' ? 'Suspended'
+              : 'Cancelled';
+  const tone = sub.status === 'trialing' || sub.status === 'active' ? 'text-gray-500 dark:text-gray-400' : 'text-red-600 dark:text-red-400';
+  return (
+    <div className="text-sm text-gray-900 dark:text-white whitespace-nowrap">
+      {sub.planName ?? 'No plan'}
+      <div className={`text-xs ${tone}`}>{detail}</div>
+    </div>
+  );
+}
+
+type ConfirmAsk = { title: string; body: string; action: string; danger?: boolean; run: () => Promise<void> };
 
 function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
@@ -221,6 +246,17 @@ function PlatformAdminConsole() {
   const [deletedOrgs, setDeletedOrgs] = useState<OrganizationWithCounts[]>([]);
   const [deletedLoading, setDeletedLoading] = useState(false);
 
+  // One confirm step for actions that lock people out or change billing.
+  const [confirmAsk, setConfirmAsk] = useState<ConfirmAsk | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const runConfirmed = async () => {
+    if (!confirmAsk) return;
+    setConfirmBusy(true);
+    await confirmAsk.run();
+    setConfirmBusy(false);
+    setConfirmAsk(null);
+  };
+
   // Permanent-delete confirmation
   const [purgeTarget, setPurgeTarget] = useState<OrganizationWithCounts | null>(null);
   const [purgeConfirm, setPurgeConfirm] = useState('');
@@ -343,21 +379,10 @@ function PlatformAdminConsole() {
     const res = await updatePlatformOrganization(token, org.id, { status });
     if (res.success && res.data) {
       setOrganizations((prev) => prev.map((o) => (o.id === org.id ? { ...o, ...res.data } : o)));
+      setManageOrg((prev) => (prev?.id === org.id ? { ...prev, ...res.data } : prev));
       toast.success(`${org.name} is now ${status.replace('_', ' ')}`);
     } else {
       toast.error(res.error || 'Failed to update organization');
-    }
-    setOrgBusyId(null);
-  };
-
-  const updateOrgPlan = async (org: OrganizationWithCounts, planTier: Organization['planTier']) => {
-    setOrgBusyId(org.id);
-    const res = await updatePlatformOrganization(token, org.id, { planTier });
-    if (res.success && res.data) {
-      setOrganizations((prev) => prev.map((o) => (o.id === org.id ? { ...o, ...res.data } : o)));
-      toast.success(`${org.name}'s plan set to ${planTier}`);
-    } else {
-      toast.error(res.error || 'Failed to update plan');
     }
     setOrgBusyId(null);
   };
@@ -627,6 +652,16 @@ function PlatformAdminConsole() {
       />
 
       <div className="px-4 sm:px-6 py-6 space-y-6 w-full">
+        {!loading && (allowAllMobileLogins || (minAppVersionCode > 0 && playLiveVersionCode === 0)) && (
+          <div role="alert" className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <ul className="space-y-1 text-sm text-amber-900 dark:text-amber-100">
+              {allowAllMobileLogins && <li>Every staff member can sign in on the app, even without mobile access. Turn this off under Mobile sign-in once testing is over.</li>}
+              {minAppVersionCode > 0 && playLiveVersionCode === 0 && <li>The build live on Google Play isn&apos;t recorded, so Force app update can&apos;t check that Play users have the build you require. Record it under Force app update.</li>}
+            </ul>
+          </div>
+        )}
+
         {/* Overview */}
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
           <StatCard title="Organizations" value={loading ? '-' : overview?.totalOrganizations ?? 0} icon={<Building2 className="h-8 w-8 text-pink-700" />} />
@@ -705,16 +740,16 @@ function PlatformAdminConsole() {
         </Section>
 
         {/* Mobile access gate bypass (testing) */}
-        <Section title="Mobile Access Gate" description="Whether the mobile app enforces the per-user access gate (workspace membership + mobile access). Turn OFF the gate only for a testing/beta phase.">
-          <div className="flex items-center justify-between">
+        <Section title="Mobile sign-in" description="Who can sign in on the mobile app. Normally only admins and staff given mobile access can. Let everyone in only while testing.">
+          <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="text-sm font-medium text-gray-900 dark:text-white">
-                {allowAllMobileLogins ? 'Mobile access gate is BYPASSED' : 'Mobile access gate is enforced'}
+              <p className={`text-sm font-medium ${allowAllMobileLogins ? 'text-amber-700 dark:text-amber-300' : 'text-gray-900 dark:text-white'}`}>
+                {allowAllMobileLogins ? 'Every staff member can sign in on the app' : 'Only admins and staff with mobile access can sign in'}
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                 {allowAllMobileLogins
-                  ? 'Any user with an active workspace can sign into the mobile app, even without mobile access granted. Suspended/closed workspaces are still blocked. Leave OFF in production.'
-                  : 'Only admins and users explicitly granted mobile access can sign into the mobile app.'}
+                  ? 'Anyone in an active workspace can sign in, even without mobile access. Suspended and closed workspaces are still blocked. Turn this off once testing is over.'
+                  : 'Turn on to let every staff member in an active workspace sign in, e.g. for a testing phase.'}
               </p>
             </div>
             <Toggle checked={allowAllMobileLogins} onChange={toggleAllowAllMobileLogins} disabled={mobileGateToggleBusy || loading} />
@@ -840,7 +875,7 @@ function PlatformAdminConsole() {
         <Section title="Online store add-on" description="What workspaces pay for their website on top of their plan (Enterprise includes it). Exempt a workspace from its usage panel below.">
           <AddonPricePanel token={token} />
         </Section>
-        <Section title="M-Pesa payments" description="Plans and online stores paid by M-Pesa prompt to the RoyalTrack Paybill, newest first.">
+        <Section title="M-Pesa payments" description="Plans and online stores paid to the RoyalTrack Paybill, by prompt or from the payer's own M-Pesa menu, newest first.">
           <MpesaPaymentsPanel token={token} />
         </Section>
 
@@ -901,8 +936,8 @@ function PlatformAdminConsole() {
                     <th className="py-3">Organization</th>
                     <th className="py-3">Status</th>
                     <th className="py-3">Plan</th>
-                    <th className="py-3">Users</th>
-                    <th className="py-3">Shops</th>
+                    <th className="py-3 pr-3">Users</th>
+                    <th className="py-3 pr-3">Shops</th>
                     <th className="py-3">Usage</th>
                     <th className="py-3">Created</th>
                     <th className="py-3">Actions</th>
@@ -936,51 +971,20 @@ function PlatformAdminConsole() {
                           <Badge className="ml-1 text-xs px-2 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">exempt</Badge>
                         )}
                       </td>
-                      <td className="py-4">
-                        <select
-                          value={org.planTier}
-                          disabled={orgBusyId === org.id}
-                          onChange={(e) => updateOrgPlan(org, e.target.value as Organization['planTier'])}
-                          className="rounded-md border border-[hsl(var(--border))] bg-transparent px-2 py-1 text-sm"
-                        >
-                          {PLAN_TIERS.map((tier) => (
-                            <option key={tier} value={tier}>{tier}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-4 text-gray-600 dark:text-gray-300">{org.userCount}</td>
-                      <td className="py-4 text-gray-600 dark:text-gray-300">{org.shopCount}</td>
+                      <td className="py-4 pr-3"><PlanCell org={org} /></td>
+                      <td className="py-4 pr-3 text-gray-600 dark:text-gray-300">{org.userCount}</td>
+                      <td className="py-4 pr-3 text-gray-600 dark:text-gray-300">{org.shopCount}</td>
                       <td className="py-4 text-xs whitespace-nowrap">
                         <div className={`font-medium ${USAGE_STYLE[workspaceUsage(org)]}`}>{USAGE_LABEL[workspaceUsage(org)]}</div>
                         <div className="text-gray-500 dark:text-gray-400">{org.productCount ?? 0} products · {org.saleCount ?? 0} sales</div>
                         <div className="text-gray-500 dark:text-gray-400">Last sale {shortDate(org.lastSaleAt)} · seen {shortDate(org.lastSeenAt)}</div>
                       </td>
                       <td className="py-4 text-gray-500 dark:text-gray-400 text-sm">
-                        {new Date(org.createdAt).toLocaleDateString()}
+                        {shortDate(org.createdAt)}
                         {org.adminEmails?.[0] && <div className="text-xs truncate max-w-[180px]" title={org.adminEmails.join(', ')}>{org.adminEmails[0]}</div>}
                       </td>
                       <td className="py-4">
                         <div className="flex items-center gap-2 flex-wrap">
-                          {org.status === 'suspended' ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={orgBusyId === org.id}
-                              onClick={() => updateOrgStatus(org, 'active')}
-                            >
-                              <CheckCircle2 className="h-4 w-4 mr-1" /> Activate
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="text-red-600 hover:text-red-700"
-                              disabled={orgBusyId === org.id || org.status === 'cancelled'}
-                              onClick={() => updateOrgStatus(org, 'suspended')}
-                            >
-                              <XCircle className="h-4 w-4 mr-1" /> Suspend
-                            </Button>
-                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -1106,7 +1110,14 @@ function PlatformAdminConsole() {
                             size="sm"
                             variant="outline"
                             disabled={planBusyId === plan.id}
-                            onClick={() => togglePlanActive(plan)}
+                            onClick={() => (plan.isActive
+                              ? setConfirmAsk({
+                                title: `Deactivate ${plan.name}?`,
+                                body: 'New customers can no longer choose this plan. Workspaces already on it keep it.',
+                                action: 'Deactivate',
+                                run: () => togglePlanActive(plan),
+                              })
+                              : togglePlanActive(plan))}
                           >
                             {plan.isActive ? 'Deactivate' : 'Activate'}
                           </Button>
@@ -1277,9 +1288,15 @@ function PlatformAdminConsole() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Manage subscription — {subDialogOrg?.name}</DialogTitle>
-            <DialogDescription>Full subscription lifecycle control. Assigning a plan or reactivating sets the subscription to active immediately.</DialogDescription>
+            <DialogDescription>Assigning a plan or reactivating makes the subscription active straight away.</DialogDescription>
           </DialogHeader>
           <div className="space-y-5 mt-1">
+            {subDialogOrg && (
+              <div className="rounded-md bg-gray-50 dark:bg-gray-800 p-3">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-0.5">Now on</p>
+                <PlanCell org={subDialogOrg} />
+              </div>
+            )}
             <div className="flex items-center justify-between gap-4 rounded-md border border-[hsl(var(--border))] p-3">
               <div>
                 <p className="text-sm font-medium text-gray-900 dark:text-white">Exempt from billing</p>
@@ -1319,7 +1336,18 @@ function PlatformAdminConsole() {
               </div>
             </div>
             <div className="flex gap-3">
-              <Button variant="outline" className="flex-1" disabled={subBusy} onClick={() => runSubscriptionAction('suspend')}>
+              <Button
+                variant="outline"
+                className="flex-1 text-red-600 hover:text-red-700"
+                disabled={subBusy}
+                onClick={() => setConfirmAsk({
+                  title: `Suspend ${subDialogOrg?.name}'s subscription?`,
+                  body: 'The workspace becomes read-only until you reactivate it or they pay.',
+                  action: 'Suspend subscription',
+                  danger: true,
+                  run: () => runSubscriptionAction('suspend'),
+                })}
+              >
                 Suspend subscription
               </Button>
               <Button variant="outline" className="flex-1" disabled={subBusy} onClick={() => runSubscriptionAction('reactivate')}>
@@ -1402,6 +1430,41 @@ function PlatformAdminConsole() {
                 <TenantUsersPanel token={token} orgId={manageOrg.id} orgName={manageOrg.name} />
               </div>
 
+              {/* Access */}
+              {manageOrg.id !== DEFAULT_ORGANIZATION_ID && manageOrg.status !== 'cancelled' && (
+                <div className="rounded-lg border border-[hsl(var(--border))] p-4">
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">
+                    {manageOrg.status === 'suspended' ? 'Workspace suspended' : 'Suspend workspace'}
+                  </p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-3">
+                    {manageOrg.status === 'suspended'
+                      ? 'Nobody in this workspace can sign in. Activate it to let them back in.'
+                      : 'Blocks every sign-in to this workspace, on the web and the app, until you activate it again. Nothing is deleted.'}
+                  </p>
+                  {manageOrg.status === 'suspended' ? (
+                    <Button size="sm" variant="outline" disabled={orgBusyId === manageOrg.id} onClick={() => updateOrgStatus(manageOrg, 'active')}>
+                      <CheckCircle2 className="h-4 w-4 mr-1" /> Activate
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-red-600 hover:text-red-700"
+                      disabled={orgBusyId === manageOrg.id}
+                      onClick={() => setConfirmAsk({
+                        title: `Suspend ${manageOrg.name}?`,
+                        body: 'Everyone in this workspace is signed out and can\'t sign in until you activate it again.',
+                        action: 'Suspend',
+                        danger: true,
+                        run: () => updateOrgStatus(manageOrg, 'suspended'),
+                      })}
+                    >
+                      <XCircle className="h-4 w-4 mr-1" /> Suspend
+                    </Button>
+                  )}
+                </div>
+              )}
+
               {/* Danger zone */}
               {manageOrg.id !== DEFAULT_ORGANIZATION_ID && (
                 <div className="rounded-lg border border-red-200 dark:border-red-900/50 p-4">
@@ -1415,7 +1478,13 @@ function PlatformAdminConsole() {
                     variant="outline"
                     className="text-red-600 hover:text-red-700"
                     disabled={orgBusyId === manageOrg.id}
-                    onClick={() => softDeleteOrg(manageOrg)}
+                    onClick={() => setConfirmAsk({
+                      title: `Delete ${manageOrg.name}?`,
+                      body: 'Blocks all sign-ins and releases its domain. You can restore it from "Show deleted".',
+                      action: 'Delete tenant',
+                      danger: true,
+                      run: () => softDeleteOrg(manageOrg),
+                    })}
                   >
                     <Trash2 className="h-4 w-4 mr-1" /> Delete tenant
                   </Button>
@@ -1423,6 +1492,25 @@ function PlatformAdminConsole() {
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(confirmAsk)} onOpenChange={(open) => !open && !confirmBusy && setConfirmAsk(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{confirmAsk?.title}</DialogTitle>
+            <DialogDescription>{confirmAsk?.body}</DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-3 pt-1">
+            <Button
+              className={`flex-1 ${confirmAsk?.danger ? 'bg-red-600 hover:bg-red-700 text-white' : ''}`}
+              disabled={confirmBusy}
+              onClick={runConfirmed}
+            >
+              {confirmBusy ? 'Working…' : confirmAsk?.action}
+            </Button>
+            <Button variant="outline" type="button" disabled={confirmBusy} onClick={() => setConfirmAsk(null)}>Cancel</Button>
+          </div>
         </DialogContent>
       </Dialog>
 
